@@ -1,0 +1,65 @@
+import { useMapEvents } from 'react-leaflet';
+import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
+import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
+
+/**
+ * Finds the nearest grid point to a click position within the grid resolution distance.
+ */
+function findNearestGridPoint(
+  lat: number,
+  lng: number,
+  resolutionM: number,
+) {
+  const { heatmapResults, setSelectedGridPoint } =
+    useMapInteractionStore.getState();
+
+  if (heatmapResults.length === 0) return;
+
+  // Convert resolution to approximate degrees
+  const thresholdDeg = (resolutionM / 111320) * 1.5;
+
+  let nearest = heatmapResults[0];
+  let minDist = Infinity;
+
+  for (const point of heatmapResults) {
+    const dlat = point.lat - lat;
+    const dlng = point.lng - lng;
+    const dist = dlat * dlat + dlng * dlng;
+    if (dist < minDist) {
+      minDist = dist;
+      nearest = point;
+    }
+  }
+
+  // Check if nearest point is within threshold
+  if (Math.sqrt(minDist) <= thresholdDeg) {
+    setSelectedGridPoint(nearest);
+    // Switch to results tab to show detail
+    useUISettingsStore.getState().setSidePanelTab('results');
+  }
+}
+
+export function MapClickHandler() {
+  const { clickMode, isDrawing, setDeploymentPoint, setClickMode } =
+    useMapInteractionStore();
+  const gridResolution = useUISettingsStore((s) => s.gridResolutionM);
+
+  useMapEvents({
+    click(e) {
+      if (isDrawing) return; // Drawing handles its own clicks
+
+      if (clickMode === 'target') {
+        useMapInteractionStore.getState().addTargetPoint({ lat: e.latlng.lat, lng: e.latlng.lng });
+        setClickMode(null);
+      } else if (clickMode === 'deployment') {
+        setDeploymentPoint({ lat: e.latlng.lat, lng: e.latlng.lng });
+        setClickMode(null);
+      } else {
+        // Default: select nearest grid point
+        findNearestGridPoint(e.latlng.lat, e.latlng.lng, gridResolution);
+      }
+    },
+  });
+
+  return null;
+}

@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { useCellStore } from '../../stores/cellStore.js';
+import { SAMPLE_CELLS } from '../../constants/sampleData.js';
+import { AddCellForm } from './AddCellForm.js';
+import type { Technology, NetworkOperator } from '../../models/types.js';
+
+const TECH_COLORS: Record<string, string> = {
+  '2G': 'bg-red-500',
+  '3G': 'bg-amber-500',
+  '4G': 'bg-blue-500',
+  '5G': 'bg-violet-500',
+};
+
+export function CellPanel() {
+  const [showAddForm, setShowAddForm] = useState(false);
+  const {
+    cells,
+    filterTechnology,
+    filterOperator,
+    setFilterTechnology,
+    setFilterOperator,
+    setCells,
+    clearCells,
+    filteredCells,
+  } = useCellStore();
+
+  const filtered = filteredCells();
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-slate-700">
+          Cells ({filtered.length}/{cells.length})
+        </h3>
+        <div className="flex gap-1">
+          <button
+            className="text-[10px] px-2 py-1 rounded bg-green-50 text-green-600 hover:bg-green-100"
+            onClick={() => setShowAddForm(!showAddForm)}
+          >
+            {showAddForm ? 'Cancel' : '+ Add'}
+          </button>
+          <button
+            className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100"
+            onClick={() => setCells(SAMPLE_CELLS)}
+          >
+            Load Sample
+          </button>
+          <button
+            className="text-[10px] px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100"
+            onClick={clearCells}
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+
+      {showAddForm && <AddCellForm onClose={() => setShowAddForm(false)} />}
+
+      {/* Filters */}
+      <div className="flex gap-2">
+        <select
+          className="text-xs border border-slate-200 rounded px-2 py-1 flex-1"
+          value={filterTechnology}
+          onChange={(e) =>
+            setFilterTechnology(e.target.value as Technology | 'all')
+          }
+        >
+          <option value="all">All Tech</option>
+          <option value="2G">2G</option>
+          <option value="3G">3G</option>
+          <option value="4G">4G</option>
+        </select>
+        <select
+          className="text-xs border border-slate-200 rounded px-2 py-1 flex-1"
+          value={filterOperator}
+          onChange={(e) =>
+            setFilterOperator(e.target.value as NetworkOperator | 'all')
+          }
+        >
+          <option value="all">All Operators</option>
+          <option value="Cellcom">Cellcom</option>
+          <option value="Partner">Partner</option>
+          <option value="Pelephone">Pelephone</option>
+        </select>
+      </div>
+
+      {/* Cell list */}
+      <div className="space-y-1">
+        {filtered.map((cell) => (
+          <div
+            key={cell.cell_id}
+            className="p-2 rounded border border-slate-100 hover:border-slate-300 hover:bg-slate-50 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-block w-2 h-2 rounded-full ${TECH_COLORS[cell.technology] ?? 'bg-gray-400'}`}
+              />
+              <span className="text-xs font-medium text-slate-700 flex-1 truncate">
+                {cell.name}
+              </span>
+              <span className="text-[10px] text-slate-400">
+                {cell.frequency_mhz} MHz
+              </span>
+            </div>
+            <div className="text-[10px] text-slate-400 mt-0.5 pl-4">
+              {cell.network} · {cell.technology} · {cell.antenna_height_m}m ·{' '}
+              {cell.sectors.length}S
+            </div>
+          </div>
+        ))}
+        {filtered.length === 0 && (
+          <p className="text-xs text-slate-400 text-center py-4">
+            No cells to display. Load sample data or import CSV.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

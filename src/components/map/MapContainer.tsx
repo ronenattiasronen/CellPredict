@@ -1,0 +1,52 @@
+import { MapContainer as LeafletMap, TileLayer, ZoomControl } from 'react-leaflet';
+import { CellMarkers } from './CellMarkers.js';
+import { SectorFans } from './SectorFans.js';
+import { HeatmapLayers } from './HeatmapLayers.js';
+import { DrawingTools } from './DrawingTools.js';
+import { TargetMarkers } from './TargetMarkers.js';
+import { DeploymentMarker } from './DeploymentMarker.js';
+import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
+import { MapClickHandler } from './MapClickHandler.js';
+
+// Default center: Tel Aviv, Israel
+const DEFAULT_CENTER: [number, number] = [32.075, 34.78];
+const DEFAULT_ZOOM = 14;
+
+export function MapContainer() {
+  const showSectors = useUISettingsStore((s) => s.showSectors);
+
+  return (
+    <LeafletMap
+      center={DEFAULT_CENTER}
+      zoom={DEFAULT_ZOOM}
+      zoomControl={false}
+      className="w-full h-full z-0"
+      attributionControl={true}
+    >
+      <TileLayer
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+      />
+      <ZoomControl position="bottomright" />
+
+      {/* Cell markers — always visible */}
+      <CellMarkers />
+
+      {/* Sector fans — togglable */}
+      {showSectors && <SectorFans />}
+
+      {/* Heatmap layers — per-layer visibility */}
+      <HeatmapLayers />
+
+      {/* Drawing tools for polygon */}
+      <DrawingTools />
+
+      {/* Target and deployment markers */}
+      <TargetMarkers />
+      <DeploymentMarker />
+
+      {/* Click handler for placing markers */}
+      <MapClickHandler />
+    </LeafletMap>
+  );
+}

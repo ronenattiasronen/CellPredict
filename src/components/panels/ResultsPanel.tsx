@@ -1,0 +1,268 @@
+import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
+import { useCellStore } from '../../stores/cellStore.js';
+import { exportResultsCSV, downloadFile } from '../../services/exportService.js';
+import { generateKML, downloadKML } from '../../services/kmlExporter.js';
+import type { AnalysisStatistics, GridPointResult } from '../../models/types.js';
+
+export function ResultsPanel() {
+  const results = useMapInteractionStore((s) => s.heatmapResults);
+  const selectedPoint = useMapInteractionStore((s) => s.selectedGridPoint);
+  const stats = useMapInteractionStore((s) => s.analysisStats);
+  const layers = useMapInteractionStore((s) => s.layers);
+  const activeLayerId = useMapInteractionStore((s) => s.activeLayerId);
+  const activeLayer = layers.find((l) => l.id === activeLayerId);
+
+  if (results.length === 0) {
+    return (
+      <div className="text-xs text-slate-400 text-center py-8">
+        No results yet. Run an analysis from the Analysis tab.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-semibold text-slate-700">
+        Results ({results.length} grid points)
+        {activeLayer && (
+          <span className="ml-1 font-normal text-slate-400">
+            — {activeLayer.name}
+          </span>
+        )}
+      </h3>
+
+      {/* Statistics summary */}
+      {stats && <StatisticsSummary stats={stats} />}
+
+      {/* Selected point detail */}
+      {selectedPoint && <PointDetail point={selectedPoint} />}
+
+      {/* Quick stats from results */}
+      {!stats && <QuickStats results={results} />}
+
+      {/* Export buttons */}
+      <ExportButtons results={results} />
+    </div>
+  );
+}
+
+function StatisticsSummary({ stats }: { stats: AnalysisStatistics }) {
+  return (
+    <div className="space-y-2">
+      <div className="text-xs font-medium text-slate-600">Comparison Statistics</div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <StatCard
+          label="Success Rate"
+          value={`${stats.success_rate_percent.toFixed(1)}%`}
+          color={stats.success_rate_percent >= 70 ? 'text-green-600' : stats.success_rate_percent >= 50 ? 'text-amber-600' : 'text-red-600'}
+        />
+        <StatCard
+          label="Median Margin"
+          value={`${stats.median_margin_db >= 0 ? '+' : ''}${stats.median_margin_db.toFixed(1)} dB`}
+          color={stats.median_margin_db >= 5 ? 'text-green-600' : stats.median_margin_db >= 0 ? 'text-amber-600' : 'text-red-600'}
+        />
+        <StatCard
+          label="P5 Margin"
+          value={`${stats.p5_margin_db >= 0 ? '+' : ''}${stats.p5_margin_db.toFixed(1)} dB`}
+          color="text-slate-600"
+        />
+        <StatCard
+          label="P95 Margin"
+          value={`${stats.p95_margin_db >= 0 ? '+' : ''}${stats.p95_margin_db.toFixed(1)} dB`}
+          color="text-slate-600"
+        />
+      </div>
+
+      {/* Area breakdown */}
+      <div className="text-xs font-medium text-slate-600 mt-3">Area Breakdown</div>
+      <div className="space-y-1">
+        <BreakdownBar label="Excellent (>10dB)" pct={stats.area_breakdown.excellent_percent} color="bg-green-700" />
+        <BreakdownBar label="Good (5-10dB)" pct={stats.area_breakdown.good_percent} color="bg-green-500" />
+        <BreakdownBar label="Marginal (0-5dB)" pct={stats.area_breakdown.marginal_percent} color="bg-yellow-500" />
+        <BreakdownBar label="Partial" pct={stats.area_breakdown.partial_percent} color="bg-orange-500" />
+        <BreakdownBar label="Failure" pct={stats.area_breakdown.failure_percent} color="bg-red-500" />
+      </div>
+    </div>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: string;
+  color: string;
+}) {
+  return (
+    <div className="bg-slate-50 rounded p-2">
+      <div className="text-[10px] text-slate-400">{label}</div>
+      <div className={`text-sm font-bold ${color}`}>{value}</div>
+    </div>
+  );
+}
+
+function BreakdownBar({
+  label,
+  pct,
+  color,
+}: {
+  label: string;
+  pct: number;
+  color: string;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[10px] text-slate-500 w-24 shrink-0">{label}</span>
+      <div className="flex-1 bg-slate-100 rounded-full h-2 overflow-hidden">
+        <div
+          className={`h-full rounded-full ${color}`}
+          style={{ width: `${Math.min(pct, 100)}%` }}
+        />
+      </div>
+      <span className="text-[10px] text-slate-500 w-10 text-right">
+        {pct.toFixed(1)}%
+      </span>
+    </div>
+  );
+}
+
+function QuickStats({ results }: { results: GridPointResult[] }) {
+  const rssValues = results.map(
+    (r) => r.system_rss_dbm ?? r.serving_cell_rss_dbm,
+  );
+  const min = Math.min(...rssValues);
+  const max = Math.max(...rssValues);
+  const avg = rssValues.reduce((a, b) => a + b, 0) / rssValues.length;
+
+  return (
+    <div className="space-y-2">
+      <div className="text-xs font-medium text-slate-600">Quick Stats</div>
+      <div className="grid grid-cols-3 gap-2">
+        <StatCard label="Min RSS" value={`${min.toFixed(1)} dBm`} color="text-slate-600" />
+        <StatCard label="Avg RSS" value={`${avg.toFixed(1)} dBm`} color="text-slate-600" />
+        <StatCard label="Max RSS" value={`${max.toFixed(1)} dBm`} color="text-slate-600" />
+      </div>
+    </div>
+  );
+}
+
+function ExportButtons({ results }: { results: GridPointResult[] }) {
+  const cells = useCellStore((s) => s.cells);
+  const targetPoint = useMapInteractionStore((s) => s.targetPoint);
+  const deploymentPoint = useMapInteractionStore((s) => s.deploymentPoint);
+
+  return (
+    <div className="space-y-1">
+      <div className="text-xs font-medium text-slate-600">Export</div>
+      <div className="flex gap-1">
+        <button
+          className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
+          onClick={() => {
+            const csv = exportResultsCSV(results);
+            downloadFile(csv, 'cellpredict-results.csv', 'text/csv');
+          }}
+        >
+          CSV
+        </button>
+        <button
+          className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
+          onClick={() => {
+            const kml = generateKML({
+              cells,
+              results,
+              targetPoint,
+              deploymentPoint,
+            });
+            downloadKML(kml);
+          }}
+        >
+          KML
+        </button>
+        <button
+          className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
+          onClick={() => {
+            const json = JSON.stringify(results, null, 2);
+            downloadFile(json, 'cellpredict-results.json', 'application/json');
+          }}
+        >
+          JSON
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PointDetail({ point }: { point: GridPointResult }) {
+  return (
+    <div className="border border-slate-200 rounded p-2 space-y-1 text-xs">
+      <div className="font-medium text-slate-600">Selected Point</div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px]">
+        <span className="text-slate-400">Location</span>
+        <span>{point.lat.toFixed(5)}, {point.lng.toFixed(5)}</span>
+        <span className="text-slate-400">Serving Cell</span>
+        <span>{point.serving_cell_id || 'N/A'}</span>
+        <span className="text-slate-400">Serving RSS</span>
+        <span>{point.serving_cell_rss_dbm.toFixed(1)} dBm</span>
+        {point.system_rss_dbm !== undefined && (
+          <>
+            <span className="text-slate-400">System RSS</span>
+            <span>{point.system_rss_dbm.toFixed(1)} dBm</span>
+          </>
+        )}
+        {point.decision_result && (
+          <>
+            <span className="text-slate-400">Decision</span>
+            <span
+              className={`font-bold ${
+                point.decision_result === 'SUCCESS'
+                  ? 'text-green-600'
+                  : point.decision_result === 'PARTIAL'
+                    ? 'text-amber-600'
+                    : 'text-red-600'
+              }`}
+            >
+              {point.decision_result}
+            </span>
+          </>
+        )}
+        {point.margin_db !== undefined && (
+          <>
+            <span className="text-slate-400">Margin</span>
+            <span>
+              {point.margin_db >= 0 ? '+' : ''}
+              {point.margin_db.toFixed(1)} dB
+            </span>
+          </>
+        )}
+        <span className="text-slate-400">Confidence</span>
+        <span
+          className={
+            point.confidence === 'high'
+              ? 'text-green-600'
+              : point.confidence === 'medium'
+                ? 'text-amber-600'
+                : 'text-red-600'
+          }
+        >
+          {point.confidence}
+        </span>
+      </div>
+
+      {point.neighboring_cells.length > 0 && (
+        <div className="mt-2">
+          <div className="text-[10px] text-slate-400 mb-0.5">
+            Neighbors ({point.neighboring_cells.length})
+          </div>
+          {point.neighboring_cells.slice(0, 5).map((n) => (
+            <div key={n.sector_id} className="text-[10px] text-slate-500">
+              {n.cell_id} ({n.rss_dbm.toFixed(1)} dBm, {n.distance_km.toFixed(2)} km)
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

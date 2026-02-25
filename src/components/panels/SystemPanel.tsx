@@ -1,0 +1,80 @@
+import { useState } from 'react';
+import { useSystemStore } from '../../stores/systemStore.js';
+import { SAMPLE_SYSTEMS } from '../../constants/sampleData.js';
+import { AddSystemForm } from './AddSystemForm.js';
+
+export function SystemPanel() {
+  const [showAddForm, setShowAddForm] = useState(false);
+  const { systems, selectedSystemId, setSystems, selectSystem, clearSystems } =
+    useSystemStore();
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-slate-700">
+          Systems ({systems.length})
+        </h3>
+        <div className="flex gap-1">
+          <button
+            className="text-[10px] px-2 py-1 rounded bg-green-50 text-green-600 hover:bg-green-100"
+            onClick={() => setShowAddForm(!showAddForm)}
+          >
+            {showAddForm ? 'Cancel' : '+ Add'}
+          </button>
+          <button
+            className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100"
+            onClick={() => setSystems(SAMPLE_SYSTEMS)}
+          >
+            Load Sample
+          </button>
+          <button
+            className="text-[10px] px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100"
+            onClick={clearSystems}
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+
+      {showAddForm && <AddSystemForm onClose={() => setShowAddForm(false)} />}
+
+      <div className="space-y-1">
+        {systems.map((sys) => (
+          <div
+            key={sys.system_id}
+            className={`p-2 rounded border cursor-pointer transition-colors
+              ${
+                selectedSystemId === sys.system_id
+                  ? 'border-green-400 bg-green-50'
+                  : 'border-slate-100 hover:border-slate-300 hover:bg-slate-50'
+              }`}
+            onClick={() =>
+              selectSystem(
+                selectedSystemId === sys.system_id ? null : sys.system_id,
+              )
+            }
+          >
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-2 h-2 rounded-sm bg-green-500" />
+              <span className="text-xs font-medium text-slate-700 flex-1 truncate">
+                {sys.name}
+              </span>
+              <span className="text-[10px] text-slate-400">
+                {sys.technology}
+              </span>
+            </div>
+            <div className="text-[10px] text-slate-400 mt-0.5 pl-4">
+              {sys.tx_power_dbm} dBm · {sys.frequency_mhz} MHz ·{' '}
+              {sys.antenna_height_m}m · {sys.beamwidth_deg}°
+            </div>
+          </div>
+        ))}
+        {systems.length === 0 && (
+          <p className="text-xs text-slate-400 text-center py-4">
+            No systems defined. Load sample data.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
