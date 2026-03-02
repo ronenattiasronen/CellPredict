@@ -206,6 +206,39 @@ export interface Scenario {
   confidence: ConfidenceLevel;
 }
 
+// --- Buildings ---
+
+export type BuildingMaterial = 'concrete' | 'glass' | 'wood' | 'mixed';
+
+export interface Building {
+  id: string;
+  /** Coordinate ring as [lng, lat] pairs (GeoJSON convention) */
+  polygon: number[][];
+  /** Building height in meters */
+  height_m: number;
+  /** Number of floors (optional, informational) */
+  floors?: number;
+  /** Wall material affecting RF attenuation */
+  material: BuildingMaterial;
+  /** Display name */
+  name?: string;
+}
+
+export interface BuildingLossResult {
+  /** Total attenuation from building obstructions (dB) */
+  totalLoss_db: number;
+  /** Number of buildings intersecting the LoS ray */
+  buildingsIntersected: number;
+  /** True if path is clear (no building obstruction) */
+  isLoS: boolean;
+  /** Per-building breakdown */
+  details: Array<{
+    buildingId: string;
+    loss_db: number;
+    height_m: number;
+  }>;
+}
+
 // --- Color Profiles ---
 
 export interface ColorBand {

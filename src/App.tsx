@@ -4,14 +4,14 @@ import { SidePanel } from './components/panels/SidePanel.js';
 import { MapToolbar } from './components/toolbar/MapToolbar.js';
 import { useCellStore } from './stores/cellStore.js';
 import { useSystemStore } from './stores/systemStore.js';
-import { SAMPLE_CELLS, SAMPLE_SYSTEMS } from './constants/sampleData.js';
+import { generateSampleCells, SAMPLE_SYSTEMS } from './constants/sampleData.js';
 
 function App() {
   // Load sample data on first mount if stores are empty
   useEffect(() => {
     const { cells, setCells } = useCellStore.getState();
     if (cells.length === 0) {
-      setCells(SAMPLE_CELLS);
+      setCells(generateSampleCells('small'));
     }
     const { systems, setSystems } = useSystemStore.getState();
     if (systems.length === 0) {

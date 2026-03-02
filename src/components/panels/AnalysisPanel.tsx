@@ -3,13 +3,15 @@ import { useCellStore } from '../../stores/cellStore.js';
 import { useSystemStore } from '../../stores/systemStore.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
-import { generateGrid } from '../../modules/grid/gridGenerator.js';
+import { generateGrid, generateExpandedGrid } from '../../modules/grid/gridGenerator.js';
+import { estimateMaxRange } from '../../modules/propagation/rangeEstimator.js';
 import { generateBestServerMap } from '../../modules/prediction/serving-cell/bestServerMap.js';
 import { reversePositioningSweep } from '../../modules/prediction/reverse/reversePositioning.js';
 import { runComparisonAtPoint } from '../../modules/prediction/comparison/comparisonEngine.js';
 import type { Technology } from '../../models/types.js';
 import { computeStatistics } from '../../modules/prediction/comparison/statisticsEngine.js';
 import { Tooltip } from '../ui/Tooltip.js';
+import { useBuildingStore } from '../../stores/buildingStore.js';
 
 export function AnalysisPanel() {
   const cells = useCellStore((s) => s.filteredCells)();
@@ -27,6 +29,8 @@ export function AnalysisPanel() {
     setIsComputing,
     setComputeProgress,
   } = useMapInteractionStore();
+
+  const buildings = useBuildingStore((s) => s.buildings);
 
   const activeTarget = targetPoints.find((t) => t.id === activeTargetId);
   const activeTargetLabel = activeTarget?.label ?? 'T?';
@@ -47,7 +51,7 @@ export function AnalysisPanel() {
       try {
         const grid = generateGrid(polygon, gridResolutionM);
         setComputeProgress(20);
-        const results = generateBestServerMap(grid, cells, params);
+        const results = generateBestServerMap(grid, cells, params, buildings.length > 0 ? buildings : undefined);
         useMapInteractionStore.getState().addLayer({
           name: 'Best Server Map',
           moduleType: 'module1',
@@ -70,13 +74,23 @@ export function AnalysisPanel() {
 
     setTimeout(() => {
       try {
-        const grid = generateGrid(polygon, gridResolutionM);
+        // Use expanded grid for Module 2 — extend until no reception
+        const bufferKm = estimateMaxRange({
+          tx_power_dbm: selectedSystem.tx_power_dbm,
+          antenna_gain_dbi: selectedSystem.antenna_gain_dbi,
+          frequency_mhz: selectedSystem.frequency_mhz,
+          sensitivity_dbm: selectedSystem.sensitivity_dbm,
+          environmentType,
+          additional_losses_db: selectedSystem.additional_losses_db,
+        });
+        const grid = generateExpandedGrid(polygon, gridResolutionM, bufferKm);
         setComputeProgress(20);
         const results = reversePositioningSweep(
           grid,
           targetPoint,
           selectedSystem,
           params,
+          buildings.length > 0 ? buildings : undefined,
         );
         useMapInteractionStore.getState().addLayer({
           name: `Reverse (${activeTargetLabel})`,
@@ -148,6 +162,7 @@ export function AnalysisPanel() {
         <StatusRow label="Polygon" ok={!!polygon} detail={polygon ? 'Drawn' : 'Not drawn'} />
         <StatusRow label="Target" ok={targetPoints.length > 0} detail={targetDetail} />
         <StatusRow label="Deploy" ok={!!deploymentPoint} detail={deploymentPoint ? `${deploymentPoint.lat.toFixed(4)}, ${deploymentPoint.lng.toFixed(4)}` : 'Not placed'} />
+        <StatusRow label="Buildings" ok={buildings.length > 0} detail={buildings.length > 0 ? `${buildings.length} loaded` : 'None'} />
       </div>
 
       {/* Target selector — shown when multiple targets exist */}

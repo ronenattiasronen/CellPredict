@@ -5,6 +5,7 @@ import { SystemPanel } from './SystemPanel.js';
 import { AnalysisPanel } from './AnalysisPanel.js';
 import { ResultsPanel } from './ResultsPanel.js';
 import { ScenarioManager } from './ScenarioManager.js';
+import { BuildingsPanel } from './BuildingsPanel.js';
 
 const TABS = [
   { key: 'cells' as const, label: 'Cells', tooltip: 'Manage cell sites and import data' },
@@ -12,6 +13,7 @@ const TABS = [
   { key: 'analysis' as const, label: 'Analysis', tooltip: 'Run prediction analysis modules' },
   { key: 'results' as const, label: 'Results', tooltip: 'View analysis results and export data' },
   { key: 'scenarios' as const, label: 'Scenarios', tooltip: 'Compare saved analysis scenarios' },
+  { key: 'buildings' as const, label: 'Buildings', tooltip: 'Add buildings with heights for RF obstruction analysis' },
 ];
 
 export function SidePanel() {
@@ -67,6 +69,7 @@ export function SidePanel() {
         {sidePanelTab === 'analysis' && <AnalysisPanel />}
         {sidePanelTab === 'results' && <ResultsPanel />}
         {sidePanelTab === 'scenarios' && <ScenarioManager />}
+        {sidePanelTab === 'buildings' && <BuildingsPanel />}
       </div>
     </aside>
   );

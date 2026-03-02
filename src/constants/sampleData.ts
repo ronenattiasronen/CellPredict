@@ -1,4 +1,4 @@
-import type { Cell, SystemProfile } from '../models/types.js';
+import type { Cell, SystemProfile, Technology, NetworkOperator } from '../models/types.js';
 
 // ============================================================
 // Sample Cell Data — Tel Aviv Area
@@ -230,3 +230,163 @@ export const SAMPLE_SYSTEMS: SystemProfile[] = [
     additional_losses_db: 2,
   },
 ];
+
+// ============================================================
+// Procedural Sample Cell Generator
+// ============================================================
+// Generates realistic cell site data across the Tel Aviv metropolitan area.
+
+export type SampleSize = 'small' | 'medium' | 'large';
+
+interface TechConfig {
+  technology: Technology;
+  frequency_mhz: number;
+  countSmall: number;
+  countMedium: number;
+  countLarge: number;
+  heightRange: [number, number];
+  powerRange: [number, number];
+  gainRange: [number, number];
+  qhyst_db: number;
+  qrxlevmin_dbm: number;
+  prefix: string;
+}
+
+const TECH_CONFIGS: TechConfig[] = [
+  {
+    technology: '2G', frequency_mhz: 900,
+    countSmall: 3, countMedium: 25, countLarge: 100,
+    heightRange: [30, 55], powerRange: [40, 43], gainRange: [16, 18],
+    qhyst_db: 0, qrxlevmin_dbm: -115, prefix: 'G2',
+  },
+  {
+    technology: '3G', frequency_mhz: 2100,
+    countSmall: 2, countMedium: 25, countLarge: 100,
+    heightRange: [30, 50], powerRange: [41, 43], gainRange: [16, 18],
+    qhyst_db: 4, qrxlevmin_dbm: -115, prefix: 'G3',
+  },
+  {
+    technology: '4G', frequency_mhz: 1800,
+    countSmall: 5, countMedium: 35, countLarge: 150,
+    heightRange: [25, 50], powerRange: [43, 46], gainRange: [17, 18],
+    qhyst_db: 4, qrxlevmin_dbm: -120, prefix: 'G4',
+  },
+  {
+    technology: '5G', frequency_mhz: 3500,
+    countSmall: 0, countMedium: 15, countLarge: 50,
+    heightRange: [15, 35], powerRange: [43, 46], gainRange: [17, 18],
+    qhyst_db: 4, qrxlevmin_dbm: -120, prefix: 'G5',
+  },
+];
+
+const OPERATORS: NetworkOperator[] = ['Cellcom', 'Partner', 'Pelephone'];
+
+// Tel Aviv metro area bounds
+const LAT_MIN = 32.040;
+const LAT_MAX = 32.120;
+const LNG_MIN = 34.750;
+const LNG_MAX = 34.820;
+
+// Common azimuth patterns for 3-sector cells
+const AZIMUTH_PATTERNS: number[][] = [
+  [0, 120, 240],
+  [10, 130, 250],
+  [20, 140, 260],
+  [30, 150, 270],
+  [45, 165, 285],
+  [60, 180, 300],
+  [15, 135, 255],
+  [40, 160, 280],
+];
+
+// Tel Aviv street/area names for generating realistic cell names
+const AREA_NAMES = [
+  'Allenby', 'Ben Yehuda', 'Dizengoff', 'HaYarkon', 'King George',
+  'Rothschild', 'Nahalat Binyamin', 'Florentin', 'Neve Tzedek', 'Kerem HaTeimanim',
+  'Sarona', 'Basel', 'Nordau', 'Ibn Gvirol', 'Arlozorov',
+  'Kaplan', 'Lincoln', 'Bograshov', 'Gordon', 'Frishman',
+  'HaShalom', 'Rabin', 'Habima', 'Carmel', 'Jaffa Port',
+  'HaKovshim', 'Neve Sha\'anan', 'HaTikva', 'Montefiore', 'Sheinkin',
+  'Yehuda HaLevi', 'Herzl', 'Levinsky', 'Salame', 'Eilat',
+  'Yefet', 'HaAliya', 'Kaufman', 'HaMasger', 'HaArba\'a',
+  'Pinkas', 'Weizmann', 'Jabotinsky', 'Begin', 'Namir',
+  'Yigal Alon', 'Derech HaShalom', 'La Guardia', 'Ben Gurion', 'Trumpeldor',
+];
+
+/**
+ * Seeded pseudo-random number generator for deterministic sample data.
+ * Uses mulberry32 algorithm.
+ */
+function createRng(seed: number) {
+  let state = seed;
+  return (): number => {
+    state |= 0;
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randRange(rng: () => number, min: number, max: number): number {
+  return min + rng() * (max - min);
+}
+
+function randInt(rng: () => number, min: number, max: number): number {
+  return Math.round(randRange(rng, min, max));
+}
+
+function randPick<T>(rng: () => number, arr: readonly T[]): T {
+  return arr[Math.floor(rng() * arr.length)];
+}
+
+/**
+ * Generate sample cells of the requested size.
+ * Uses a seeded RNG so results are deterministic.
+ */
+export function generateSampleCells(size: SampleSize): Cell[] {
+  if (size === 'small') return SAMPLE_CELLS;
+
+  const rng = createRng(42); // deterministic seed
+  const cells: Cell[] = [];
+
+  for (const cfg of TECH_CONFIGS) {
+    const count = size === 'medium' ? cfg.countMedium : cfg.countLarge;
+
+    for (let i = 0; i < count; i++) {
+      const cellId = `${cfg.prefix}-${String(i + 1).padStart(3, '0')}`;
+      const areaName = randPick(rng, AREA_NAMES);
+      const suffix = count > AREA_NAMES.length ? ` #${i + 1}` : '';
+
+      const lat = randRange(rng, LAT_MIN, LAT_MAX);
+      const lng = randRange(rng, LNG_MIN, LNG_MAX);
+      const height = randInt(rng, cfg.heightRange[0], cfg.heightRange[1]);
+      const power = randInt(rng, cfg.powerRange[0], cfg.powerRange[1]);
+      const gain = randInt(rng, cfg.gainRange[0], cfg.gainRange[1]);
+      const mechTilt = randInt(rng, 1, 5);
+      const elecTilt = randInt(rng, 2, 8);
+      const operator = randPick(rng, OPERATORS);
+      const azimuths = randPick(rng, AZIMUTH_PATTERNS);
+
+      cells.push({
+        cell_id: cellId,
+        name: `${areaName}${suffix}`,
+        latitude: Number(lat.toFixed(6)),
+        longitude: Number(lng.toFixed(6)),
+        network: operator,
+        technology: cfg.technology,
+        frequency_mhz: cfg.frequency_mhz,
+        antenna_height_m: height,
+        tx_power_dbm: power,
+        antenna_gain_dbi: gain,
+        mechanical_tilt: mechTilt,
+        electrical_tilt: elecTilt,
+        sectors: makeSectors(cellId, azimuths),
+        qhyst_db: cfg.qhyst_db,
+        qrxlevmin_dbm: cfg.qrxlevmin_dbm,
+      });
+    }
+  }
+
+  return cells;
+}

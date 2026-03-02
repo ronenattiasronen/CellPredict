@@ -10,8 +10,10 @@ import type {
   GridPointResult,
   NeighboringCell,
   ConfidenceLevel,
+  Building,
 } from '../../../models/types.js';
 import { calculateRSS } from '../../propagation/rssCalculator.js';
+import { calculateBuildingLoss } from '../../propagation/buildingLoss.js';
 import { scoreConfidence } from '../../confidence/confidenceScorer.js';
 import { haversineDistance, bearing } from '../../../utils/geoUtils.js';
 import type { ConfidenceCheck } from '../../../models/types.js';
@@ -25,11 +27,14 @@ export interface ServingCellParams {
 /**
  * For a single point, find the serving cell (strongest signal)
  * among all provided cells and their sectors.
+ *
+ * @param buildings - Optional array of buildings for obstruction loss
  */
 export function findServingCell(
   point: GeoPoint,
   cells: Cell[],
   params: ServingCellParams,
+  buildings?: Building[],
 ): GridPointResult {
   const { environmentType, reliabilityPercent, hm_m } = params;
 
@@ -39,6 +44,7 @@ export function findServingCell(
     rss_dbm: number;
     distance_km: number;
     confidenceChecks: ConfidenceCheck[];
+    buildingLoss_db: number;
   }
 
   const allResults: CellSectorRSS[] = [];
@@ -46,6 +52,20 @@ export function findServingCell(
   for (const cell of cells) {
     const dist = haversineDistance(point.lat, point.lng, cell.latitude, cell.longitude);
     const bear = bearing(cell.latitude, cell.longitude, point.lat, point.lng);
+
+    // Calculate building loss once per cell (same tx→rx path for all sectors)
+    let buildingLoss_db = 0;
+    if (buildings && buildings.length > 0) {
+      const blResult = calculateBuildingLoss(
+        { lat: cell.latitude, lng: cell.longitude },
+        cell.antenna_height_m,
+        point,
+        hm_m,
+        buildings,
+        cell.frequency_mhz,
+      );
+      buildingLoss_db = blResult.totalLoss_db;
+    }
 
     for (const sector of cell.sectors) {
       const txPower = sector.tx_power_dbm ?? cell.tx_power_dbm;
@@ -64,6 +84,7 @@ export function findServingCell(
         bearingToPoint: bear,
         sectorAzimuth: sector.azimuth_deg,
         beamwidth: sector.beamwidth_deg,
+        building_loss_db: buildingLoss_db,
       });
 
       allResults.push({
@@ -72,6 +93,7 @@ export function findServingCell(
         rss_dbm: rssResult.rss_dbm,
         distance_km: dist,
         confidenceChecks: rssResult.confidenceChecks,
+        buildingLoss_db,
       });
     }
   }
@@ -102,7 +124,14 @@ export function findServingCell(
 
   // Aggregate confidence checks from serving cell
   const confidenceSummary = scoreConfidence(best.confidenceChecks);
-  const confidenceNotes = best.confidenceChecks.map((c) => c.message);
+  const confidenceNotes = [...best.confidenceChecks.map((c) => c.message)];
+
+  // Add building obstruction confidence notes
+  if (best.buildingLoss_db > 0) {
+    confidenceNotes.push(
+      `Path obstructed by buildings (${best.buildingLoss_db.toFixed(1)} dB loss)`,
+    );
+  }
 
   return {
     lat: point.lat,

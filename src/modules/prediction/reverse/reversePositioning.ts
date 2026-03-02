@@ -8,8 +8,10 @@ import type {
   EnvironmentType,
   ReliabilityLevel,
   GridPointResult,
+  Building,
 } from '../../../models/types.js';
 import { calculateRSS } from '../../propagation/rssCalculator.js';
+import { calculateBuildingLoss } from '../../propagation/buildingLoss.js';
 import { scoreConfidence } from '../../confidence/confidenceScorer.js';
 import { haversineDistance, bearing } from '../../../utils/geoUtils.js';
 
@@ -27,7 +29,8 @@ export function calculateReversePositioning(
   targetPoint: GeoPoint,
   system: SystemProfile,
   params: ReversePositioningParams,
-): { rss_at_target_dbm: number; confidenceChecks: import('../../../models/types.js').ConfidenceCheck[] } {
+  buildings?: Building[],
+): { rss_at_target_dbm: number; confidenceChecks: import('../../../models/types.js').ConfidenceCheck[]; buildingLoss_db: number } {
   const dist = haversineDistance(
     deploymentPoint.lat, deploymentPoint.lng,
     targetPoint.lat, targetPoint.lng,
@@ -36,6 +39,20 @@ export function calculateReversePositioning(
     deploymentPoint.lat, deploymentPoint.lng,
     targetPoint.lat, targetPoint.lng,
   );
+
+  // Calculate building loss if buildings are provided
+  let buildingLoss_db = 0;
+  if (buildings && buildings.length > 0) {
+    const blResult = calculateBuildingLoss(
+      deploymentPoint,
+      system.antenna_height_m,
+      targetPoint,
+      params.hm_m,
+      buildings,
+      system.frequency_mhz,
+    );
+    buildingLoss_db = blResult.totalLoss_db;
+  }
 
   const rssResult = calculateRSS({
     tx_power_dbm: system.tx_power_dbm,
@@ -50,11 +67,13 @@ export function calculateReversePositioning(
     bearingToPoint: bear,
     sectorAzimuth: system.azimuth_deg ?? 0,
     beamwidth: system.beamwidth_deg,
+    building_loss_db: buildingLoss_db,
   });
 
   return {
     rss_at_target_dbm: rssResult.rss_dbm,
     confidenceChecks: rssResult.confidenceChecks,
+    buildingLoss_db,
   };
 }
 
@@ -67,10 +86,18 @@ export function reversePositioningSweep(
   targetPoint: GeoPoint,
   system: SystemProfile,
   params: ReversePositioningParams,
+  buildings?: Building[],
 ): GridPointResult[] {
   return grid.map((deploymentPoint) => {
-    const result = calculateReversePositioning(deploymentPoint, targetPoint, system, params);
+    const result = calculateReversePositioning(deploymentPoint, targetPoint, system, params, buildings);
     const summary = scoreConfidence(result.confidenceChecks);
+    const confidenceNotes = result.confidenceChecks.map((c) => c.message);
+
+    if (result.buildingLoss_db > 0) {
+      confidenceNotes.push(
+        `Path obstructed by buildings (${result.buildingLoss_db.toFixed(1)} dB loss)`,
+      );
+    }
 
     return {
       lat: deploymentPoint.lat,
@@ -80,7 +107,7 @@ export function reversePositioningSweep(
       serving_cell_rss_dbm: 0,
       system_rss_dbm: result.rss_at_target_dbm,
       confidence: summary.overall,
-      confidence_notes: result.confidenceChecks.map((c) => c.message),
+      confidence_notes: confidenceNotes,
       neighboring_cells: [],
     };
   });

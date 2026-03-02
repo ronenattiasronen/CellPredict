@@ -20,13 +20,15 @@ export interface RSSParams {
   bearingToPoint: number;
   sectorAzimuth: number;
   beamwidth: number;
+  /** Optional building obstruction loss (dB). Default 0. */
+  building_loss_db?: number;
 }
 
 /**
  * Calculate the Received Signal Strength at a point.
  *
  * RSS(dBm) = Tx_Power + Antenna_Gain - Path_Loss - Additional_Losses
- *            + Sector_Gain_Factor - Fade_Margin
+ *            + Sector_Gain_Factor - Fade_Margin - Building_Loss
  *
  * Returns full breakdown of all intermediate values for explainability.
  */
@@ -44,6 +46,7 @@ export function calculateRSS(params: RSSParams): RSSResult {
     bearingToPoint,
     sectorAzimuth,
     beamwidth,
+    building_loss_db = 0,
   } = params;
 
   // 1. Path Loss
@@ -67,7 +70,8 @@ export function calculateRSS(params: RSSParams): RSSResult {
     antenna_gain_dbi -
     plResult.pathLoss_dB -
     additional_losses_db +
-    sectorGain_dB;
+    sectorGain_dB -
+    building_loss_db;
 
   // 5. Final RSS with fade margin
   const rss_dbm = rss_before_margin_dbm - fadeMargin_dB;

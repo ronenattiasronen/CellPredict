@@ -7,6 +7,7 @@ import { TargetMarkers } from './TargetMarkers.js';
 import { DeploymentMarker } from './DeploymentMarker.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { MapClickHandler } from './MapClickHandler.js';
+import { BuildingLayer } from './BuildingLayer.js';
 
 // Default center: Tel Aviv, Israel
 const DEFAULT_CENTER: [number, number] = [32.075, 34.78];
@@ -34,6 +35,9 @@ export function MapContainer() {
 
       {/* Sector fans — togglable */}
       {showSectors && <SectorFans />}
+
+      {/* Building layer — 2.5D extruded buildings */}
+      <BuildingLayer />
 
       {/* Heatmap layers — per-layer visibility */}
       <HeatmapLayers />

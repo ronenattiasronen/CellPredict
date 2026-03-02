@@ -1,4 +1,4 @@
-import type { AnalysisStatistics, GridPointResult, Scenario } from '../models/types.js';
+import type { AnalysisStatistics, Cell, GridPointResult, Scenario } from '../models/types.js';
 
 /**
  * Export results as CSV for external analysis.
@@ -68,6 +68,50 @@ export function exportScenariosCSV(scenarios: Scenario[]): string {
       s.created_at,
     ].join(','),
   );
+
+  return [headers.join(','), ...rows].join('\n');
+}
+
+/**
+ * Export cells as CSV — matches the import template format.
+ * Flattens nested sectors into sector1_*, sector2_*, sector3_* columns.
+ */
+export function exportCellsCSV(cells: Cell[]): string {
+  const headers = [
+    'cell_id', 'name', 'latitude', 'longitude',
+    'network', 'technology', 'frequency_mhz',
+    'antenna_height_m', 'tx_power_dbm', 'antenna_gain_dbi',
+    'mechanical_tilt', 'electrical_tilt',
+    'qhyst_db', 'qrxlevmin_dbm',
+    'sector1_id', 'sector1_azimuth', 'sector1_beamwidth', 'sector1_vbeamwidth',
+    'sector2_id', 'sector2_azimuth', 'sector2_beamwidth', 'sector2_vbeamwidth',
+    'sector3_id', 'sector3_azimuth', 'sector3_beamwidth', 'sector3_vbeamwidth',
+  ];
+
+  const rows = cells.map((c) => {
+    const s1 = c.sectors[0];
+    const s2 = c.sectors[1];
+    const s3 = c.sectors[2];
+    return [
+      c.cell_id,
+      c.name,
+      c.latitude.toFixed(6),
+      c.longitude.toFixed(6),
+      c.network,
+      c.technology,
+      c.frequency_mhz,
+      c.antenna_height_m,
+      c.tx_power_dbm,
+      c.antenna_gain_dbi,
+      c.mechanical_tilt,
+      c.electrical_tilt,
+      c.qhyst_db,
+      c.qrxlevmin_dbm,
+      s1?.sector_id ?? '', s1?.azimuth_deg ?? '', s1?.beamwidth_deg ?? '', s1?.vertical_beamwidth_deg ?? '',
+      s2?.sector_id ?? '', s2?.azimuth_deg ?? '', s2?.beamwidth_deg ?? '', s2?.vertical_beamwidth_deg ?? '',
+      s3?.sector_id ?? '', s3?.azimuth_deg ?? '', s3?.beamwidth_deg ?? '', s3?.vertical_beamwidth_deg ?? '',
+    ].join(',');
+  });
 
   return [headers.join(','), ...rows].join('\n');
 }

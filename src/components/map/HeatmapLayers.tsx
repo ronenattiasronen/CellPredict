@@ -97,7 +97,8 @@ class HeatmapCanvasLayer extends L.GridLayer {
 
       ctx.fillStyle = color;
       ctx.globalAlpha = 0.65;
-      ctx.fillRect(x, y, Math.max(w, 1), Math.max(h, 1));
+      // Use Math.ceil + 1px overlap to prevent sub-pixel gaps between adjacent cells
+      ctx.fillRect(x, y, Math.ceil(w) + 1, Math.ceil(h) + 1);
     }
 
     return tile;

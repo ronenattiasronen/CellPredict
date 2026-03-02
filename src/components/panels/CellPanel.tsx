@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useCellStore } from '../../stores/cellStore.js';
-import { SAMPLE_CELLS } from '../../constants/sampleData.js';
+import { generateSampleCells } from '../../constants/sampleData.js';
+import type { SampleSize } from '../../constants/sampleData.js';
 import { AddCellForm } from './AddCellForm.js';
 import { CSVImportModal } from './CSVImportModal.js';
 import { Tooltip } from '../ui/Tooltip.js';
+import { exportCellsCSV, downloadFile } from '../../services/exportService.js';
 import type { Technology, NetworkOperator } from '../../models/types.js';
 
 const TECH_COLORS: Record<string, string> = {
@@ -52,13 +54,34 @@ export function CellPanel() {
               {showImportModal ? 'Cancel' : 'Import CSV'}
             </button>
           </Tooltip>
-          <Tooltip content="Load sample Tel Aviv cell data">
+          <Tooltip content="Export all cells to a CSV file">
             <button
-              className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100"
-              onClick={() => setCells(SAMPLE_CELLS)}
+              className="text-[10px] px-2 py-1 rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100 disabled:opacity-40"
+              disabled={cells.length === 0}
+              onClick={() => {
+                const csv = exportCellsCSV(cells);
+                downloadFile(csv, `cellpredict-cells-${cells.length}.csv`, 'text/csv');
+              }}
             >
-              Load Sample
+              Export CSV
             </button>
+          </Tooltip>
+          <Tooltip content="Load sample Tel Aviv cell data (select size)">
+            <select
+              className="text-[10px] px-1 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 border-0 cursor-pointer"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  setCells(generateSampleCells(e.target.value as SampleSize));
+                  e.target.value = '';
+                }
+              }}
+            >
+              <option value="" disabled>Load Sample</option>
+              <option value="small">Small (10)</option>
+              <option value="medium">Medium (~100)</option>
+              <option value="large">Large (~400)</option>
+            </select>
           </Tooltip>
           <Tooltip content="Remove all cells from the workspace">
             <button
