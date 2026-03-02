@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useCellStore } from '../../stores/cellStore.js';
 import { SAMPLE_CELLS } from '../../constants/sampleData.js';
 import { AddCellForm } from './AddCellForm.js';
+import { CSVImportModal } from './CSVImportModal.js';
+import { Tooltip } from '../ui/Tooltip.js';
 import type { Technology, NetworkOperator } from '../../models/types.js';
 
 const TECH_COLORS: Record<string, string> = {
@@ -13,6 +15,7 @@ const TECH_COLORS: Record<string, string> = {
 
 export function CellPanel() {
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const {
     cells,
     filterTechnology,
@@ -33,55 +36,74 @@ export function CellPanel() {
           Cells ({filtered.length}/{cells.length})
         </h3>
         <div className="flex gap-1">
-          <button
-            className="text-[10px] px-2 py-1 rounded bg-green-50 text-green-600 hover:bg-green-100"
-            onClick={() => setShowAddForm(!showAddForm)}
-          >
-            {showAddForm ? 'Cancel' : '+ Add'}
-          </button>
-          <button
-            className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100"
-            onClick={() => setCells(SAMPLE_CELLS)}
-          >
-            Load Sample
-          </button>
-          <button
-            className="text-[10px] px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100"
-            onClick={clearCells}
-          >
-            Clear
-          </button>
+          <Tooltip content="Add a new cell site manually">
+            <button
+              className="text-[10px] px-2 py-1 rounded bg-green-50 text-green-600 hover:bg-green-100"
+              onClick={() => { setShowAddForm(!showAddForm); setShowImportModal(false); }}
+            >
+              {showAddForm ? 'Cancel' : '+ Add'}
+            </button>
+          </Tooltip>
+          <Tooltip content="Import cell sites from a CSV file">
+            <button
+              className="text-[10px] px-2 py-1 rounded bg-amber-50 text-amber-600 hover:bg-amber-100"
+              onClick={() => { setShowImportModal(!showImportModal); setShowAddForm(false); }}
+            >
+              {showImportModal ? 'Cancel' : 'Import CSV'}
+            </button>
+          </Tooltip>
+          <Tooltip content="Load sample Tel Aviv cell data">
+            <button
+              className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100"
+              onClick={() => setCells(SAMPLE_CELLS)}
+            >
+              Load Sample
+            </button>
+          </Tooltip>
+          <Tooltip content="Remove all cells from the workspace">
+            <button
+              className="text-[10px] px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100"
+              onClick={clearCells}
+            >
+              Clear
+            </button>
+          </Tooltip>
         </div>
       </div>
 
       {showAddForm && <AddCellForm onClose={() => setShowAddForm(false)} />}
+      {showImportModal && <CSVImportModal onClose={() => setShowImportModal(false)} />}
 
       {/* Filters */}
       <div className="flex gap-2">
-        <select
-          className="text-xs border border-slate-200 rounded px-2 py-1 flex-1"
-          value={filterTechnology}
-          onChange={(e) =>
-            setFilterTechnology(e.target.value as Technology | 'all')
-          }
-        >
-          <option value="all">All Tech</option>
-          <option value="2G">2G</option>
-          <option value="3G">3G</option>
-          <option value="4G">4G</option>
-        </select>
-        <select
-          className="text-xs border border-slate-200 rounded px-2 py-1 flex-1"
-          value={filterOperator}
-          onChange={(e) =>
-            setFilterOperator(e.target.value as NetworkOperator | 'all')
-          }
-        >
-          <option value="all">All Operators</option>
-          <option value="Cellcom">Cellcom</option>
-          <option value="Partner">Partner</option>
-          <option value="Pelephone">Pelephone</option>
-        </select>
+        <Tooltip content="Filter cell list by technology generation">
+          <select
+            className="text-xs border border-slate-200 rounded px-2 py-1 flex-1"
+            value={filterTechnology}
+            onChange={(e) =>
+              setFilterTechnology(e.target.value as Technology | 'all')
+            }
+          >
+            <option value="all">All Tech</option>
+            <option value="2G">2G</option>
+            <option value="3G">3G</option>
+            <option value="4G">4G</option>
+          </select>
+        </Tooltip>
+        <Tooltip content="Filter cell list by network operator">
+          <select
+            className="text-xs border border-slate-200 rounded px-2 py-1 flex-1"
+            value={filterOperator}
+            onChange={(e) =>
+              setFilterOperator(e.target.value as NetworkOperator | 'all')
+            }
+          >
+            <option value="all">All Operators</option>
+            <option value="Cellcom">Cellcom</option>
+            <option value="Partner">Partner</option>
+            <option value="Pelephone">Pelephone</option>
+          </select>
+        </Tooltip>
       </div>
 
       {/* Cell list */}

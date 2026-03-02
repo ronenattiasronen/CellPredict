@@ -10,7 +10,6 @@ import type {
   Technology,
   EnvironmentType,
   ReliabilityLevel,
-  HeatmapProfile,
 } from '../models/types.js';
 
 export interface SessionStoreState {

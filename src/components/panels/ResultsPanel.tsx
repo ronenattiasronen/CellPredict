@@ -2,6 +2,7 @@ import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { useCellStore } from '../../stores/cellStore.js';
 import { exportResultsCSV, downloadFile } from '../../services/exportService.js';
 import { generateKML, downloadKML } from '../../services/kmlExporter.js';
+import { Tooltip } from '../ui/Tooltip.js';
 import type { AnalysisStatistics, GridPointResult } from '../../models/types.js';
 
 export function ResultsPanel() {
@@ -158,38 +159,44 @@ function ExportButtons({ results }: { results: GridPointResult[] }) {
     <div className="space-y-1">
       <div className="text-xs font-medium text-slate-600">Export</div>
       <div className="flex gap-1">
-        <button
-          className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
-          onClick={() => {
-            const csv = exportResultsCSV(results);
-            downloadFile(csv, 'cellpredict-results.csv', 'text/csv');
-          }}
-        >
-          CSV
-        </button>
-        <button
-          className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
-          onClick={() => {
-            const kml = generateKML({
-              cells,
-              results,
-              targetPoint,
-              deploymentPoint,
-            });
-            downloadKML(kml);
-          }}
-        >
-          KML
-        </button>
-        <button
-          className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
-          onClick={() => {
-            const json = JSON.stringify(results, null, 2);
-            downloadFile(json, 'cellpredict-results.json', 'application/json');
-          }}
-        >
-          JSON
-        </button>
+        <Tooltip content="Export results as CSV spreadsheet">
+          <button
+            className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
+            onClick={() => {
+              const csv = exportResultsCSV(results);
+              downloadFile(csv, 'cellpredict-results.csv', 'text/csv');
+            }}
+          >
+            CSV
+          </button>
+        </Tooltip>
+        <Tooltip content="Export results as Google Earth KML file">
+          <button
+            className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
+            onClick={() => {
+              const kml = generateKML({
+                cells,
+                results,
+                targetPoint,
+                deploymentPoint,
+              });
+              downloadKML(kml);
+            }}
+          >
+            KML
+          </button>
+        </Tooltip>
+        <Tooltip content="Export raw results as JSON data">
+          <button
+            className="flex-1 px-2 py-1.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200"
+            onClick={() => {
+              const json = JSON.stringify(results, null, 2);
+              downloadFile(json, 'cellpredict-results.json', 'application/json');
+            }}
+          >
+            JSON
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

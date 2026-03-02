@@ -11,7 +11,7 @@ import {
   FAILURE_COLOR,
   getColorForValue,
 } from '../../constants/heatmapColors.js';
-import type { GridPointResult, HeatmapProfile, ColorBand } from '../../models/types.js';
+import type { GridPointResult, HeatmapProfile } from '../../models/types.js';
 
 /**
  * Canvas-based heatmap layer that renders GridPointResults as colored rectangles.

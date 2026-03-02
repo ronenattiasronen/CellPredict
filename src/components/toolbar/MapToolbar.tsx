@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
+import { Tooltip } from '../ui/Tooltip.js';
 import type { AnalysisLayer, EnvironmentType, HeatmapProfile, ReliabilityLevel } from '../../models/types.js';
 
 const ENV_OPTIONS: { value: EnvironmentType; label: string }[] = [
@@ -77,7 +78,7 @@ export function MapToolbar() {
               setIsDrawing(true);
             }
           }}
-          title="Draw polygon"
+          tooltip="Draw analysis area polygon on the map"
         >
           Polygon
         </ToolbarButton>
@@ -85,7 +86,7 @@ export function MapToolbar() {
           onClick={() => {
             setPolygon(null);
           }}
-          title="Clear polygon"
+          tooltip="Remove drawn polygon from the map"
         >
           Clear
         </ToolbarButton>
@@ -98,7 +99,7 @@ export function MapToolbar() {
           onClick={() =>
             setClickMode(clickMode === 'target' ? null : 'target')
           }
-          title="Place target point"
+          tooltip="Click map to place a target point for analysis"
           className="text-red-400"
         >
           Target
@@ -108,7 +109,7 @@ export function MapToolbar() {
           onClick={() =>
             setClickMode(clickMode === 'deployment' ? null : 'deployment')
           }
-          title="Place deployment position"
+          tooltip="Click map to set CSS deployment location"
           className="text-green-400"
         >
           Deploy
@@ -120,7 +121,7 @@ export function MapToolbar() {
         <ToolbarToggle
           active={showSectors}
           onClick={toggleSectors}
-          title="Toggle sector fans"
+          tooltip="Show/hide cell sector antenna patterns"
         >
           Sectors
         </ToolbarToggle>
@@ -130,7 +131,7 @@ export function MapToolbar() {
           <ToolbarButton
             active={showLayerPanel}
             onClick={() => setShowLayerPanel(!showLayerPanel)}
-            title="Manage layers"
+            tooltip="View and manage analysis result layers"
           >
             Layers{layers.length > 0 ? ` (${visibleCount})` : ''}
           </ToolbarButton>
@@ -142,15 +143,16 @@ export function MapToolbar() {
                   Layers
                 </span>
                 {layers.length > 0 && (
-                  <button
-                    className="text-[10px] text-slate-400 hover:text-red-400"
-                    onClick={() =>
-                      useMapInteractionStore.getState().clearAllLayers()
-                    }
-                    title="Clear all layers"
-                  >
-                    Clear All
-                  </button>
+                  <Tooltip content="Remove all analysis layers" position="bottom">
+                    <button
+                      className="text-[10px] text-slate-400 hover:text-red-400"
+                      onClick={() =>
+                        useMapInteractionStore.getState().clearAllLayers()
+                      }
+                    >
+                      Clear All
+                    </button>
+                  </Tooltip>
                 )}
               </div>
               {layers.length === 0 ? (
@@ -175,7 +177,7 @@ export function MapToolbar() {
         <ToolbarToggle
           active={showConfidenceBadges}
           onClick={toggleConfidenceBadges}
-          title="Toggle confidence badges"
+          tooltip="Show/hide confidence level indicators on map"
         >
           Conf
         </ToolbarToggle>
@@ -187,7 +189,7 @@ export function MapToolbar() {
           value={environmentType}
           options={ENV_OPTIONS}
           onChange={(v) => setEnvironmentType(v as EnvironmentType)}
-          title="Environment type"
+          tooltip="Propagation environment: affects path loss calculation"
         />
         <ToolbarSelect
           value={String(reliabilityPercent)}
@@ -196,13 +198,13 @@ export function MapToolbar() {
             label: o.label,
           }))}
           onChange={(v) => setReliabilityPercent(Number(v) as ReliabilityLevel)}
-          title="Reliability"
+          tooltip="Coverage reliability percentage for fade margin"
         />
         <ToolbarSelect
           value={heatmapProfile}
           options={PROFILE_OPTIONS}
           onChange={(v) => setHeatmapProfile(v as HeatmapProfile)}
-          title="Color profile"
+          tooltip="Heatmap color scheme: detailed, binary, or threshold"
         />
       </div>
     </div>
@@ -227,19 +229,20 @@ function LayerRow({
       }
     >
       {/* Visibility toggle */}
-      <button
-        className={`w-4 h-4 flex items-center justify-center rounded text-[10px] shrink-0
-          ${layer.visible ? 'text-blue-400' : 'text-slate-500'}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          useMapInteractionStore
-            .getState()
-            .toggleLayerVisibility(layer.id);
-        }}
-        title={layer.visible ? 'Hide layer' : 'Show layer'}
-      >
-        {layer.visible ? '●' : '○'}
-      </button>
+      <Tooltip content={layer.visible ? 'Hide this layer' : 'Show this layer'} position="right">
+        <button
+          className={`w-4 h-4 flex items-center justify-center rounded text-[10px] shrink-0
+            ${layer.visible ? 'text-blue-400' : 'text-slate-500'}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            useMapInteractionStore
+              .getState()
+              .toggleLayerVisibility(layer.id);
+          }}
+        >
+          {layer.visible ? '●' : '○'}
+        </button>
+      </Tooltip>
 
       {/* Active indicator */}
       <span
@@ -252,16 +255,17 @@ function LayerRow({
       <span className="text-slate-300 flex-1 truncate">{layer.name}</span>
 
       {/* Delete */}
-      <button
-        className="text-slate-500 hover:text-red-400 text-sm shrink-0"
-        onClick={(e) => {
-          e.stopPropagation();
-          useMapInteractionStore.getState().removeLayer(layer.id);
-        }}
-        title="Remove layer"
-      >
-        ×
-      </button>
+      <Tooltip content="Remove this layer" position="left">
+        <button
+          className="text-slate-500 hover:text-red-400 text-sm shrink-0"
+          onClick={(e) => {
+            e.stopPropagation();
+            useMapInteractionStore.getState().removeLayer(layer.id);
+          }}
+        >
+          ×
+        </button>
+      </Tooltip>
     </div>
   );
 }
@@ -270,68 +274,75 @@ function ToolbarButton({
   children,
   active,
   onClick,
-  title,
+  tooltip,
   className = '',
 }: {
   children: React.ReactNode;
   active?: boolean;
   onClick: () => void;
-  title?: string;
+  tooltip?: string;
   className?: string;
 }) {
-  return (
+  const btn = (
     <button
       className={`px-2 py-1 rounded text-xs font-medium transition-colors
         ${active ? 'bg-blue-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}
         ${className}`}
       onClick={onClick}
-      title={title}
     >
       {children}
     </button>
   );
+
+  if (tooltip) {
+    return <Tooltip content={tooltip} position="bottom">{btn}</Tooltip>;
+  }
+  return btn;
 }
 
 function ToolbarToggle({
   children,
   active,
   onClick,
-  title,
+  tooltip,
 }: {
   children: React.ReactNode;
   active: boolean;
   onClick: () => void;
-  title?: string;
+  tooltip?: string;
 }) {
-  return (
+  const btn = (
     <button
       className={`px-2 py-1 rounded text-xs font-medium transition-colors
         ${active ? 'bg-slate-600 text-white' : 'bg-slate-700 text-slate-500 hover:bg-slate-600'}`}
       onClick={onClick}
-      title={title}
     >
       {children}
     </button>
   );
+
+  if (tooltip) {
+    return <Tooltip content={tooltip} position="bottom">{btn}</Tooltip>;
+  }
+  return btn;
 }
 
 function ToolbarSelect({
   value,
   options,
   onChange,
-  title,
+  tooltip,
 }: {
   value: string;
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
-  title?: string;
+  tooltip?: string;
 }) {
-  return (
+  const sel = (
     <select
       className="bg-slate-700 text-slate-300 text-xs rounded px-1 py-1 border-none outline-none cursor-pointer"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      title={title}
     >
       {options.map((opt) => (
         <option key={opt.value} value={opt.value}>
@@ -340,4 +351,9 @@ function ToolbarSelect({
       ))}
     </select>
   );
+
+  if (tooltip) {
+    return <Tooltip content={tooltip} position="bottom">{sel}</Tooltip>;
+  }
+  return sel;
 }

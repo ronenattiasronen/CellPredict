@@ -40,12 +40,6 @@ const REQUIRED_FIELDS = [
 ] as const;
 
 const VALID_TECHNOLOGIES: Technology[] = ['2G', '3G', '4G', '5G'];
-const VALID_NETWORKS: NetworkOperator[] = [
-  'Cellcom',
-  'Partner',
-  'Pelephone',
-  'Other',
-];
 
 /**
  * Parse CSV text into Cell objects.

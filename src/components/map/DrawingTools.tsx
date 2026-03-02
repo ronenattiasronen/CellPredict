@@ -96,8 +96,8 @@ export function DrawingTools() {
     }
 
     function onDblClick(e: L.LeafletMouseEvent) {
-      L.DomEvent.stopPropagation(e);
-      L.DomEvent.preventDefault(e);
+      L.DomEvent.stopPropagation(e as unknown as Event);
+      L.DomEvent.preventDefault(e as unknown as Event);
 
       if (verticesRef.current.length < 3) return;
 

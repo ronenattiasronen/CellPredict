@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSystemStore } from '../../stores/systemStore.js';
 import { SAMPLE_SYSTEMS } from '../../constants/sampleData.js';
 import { AddSystemForm } from './AddSystemForm.js';
+import { Tooltip } from '../ui/Tooltip.js';
 
 export function SystemPanel() {
   const [showAddForm, setShowAddForm] = useState(false);
@@ -15,24 +16,30 @@ export function SystemPanel() {
           Systems ({systems.length})
         </h3>
         <div className="flex gap-1">
-          <button
-            className="text-[10px] px-2 py-1 rounded bg-green-50 text-green-600 hover:bg-green-100"
-            onClick={() => setShowAddForm(!showAddForm)}
-          >
-            {showAddForm ? 'Cancel' : '+ Add'}
-          </button>
-          <button
-            className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100"
-            onClick={() => setSystems(SAMPLE_SYSTEMS)}
-          >
-            Load Sample
-          </button>
-          <button
-            className="text-[10px] px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100"
-            onClick={clearSystems}
-          >
-            Clear
-          </button>
+          <Tooltip content="Add a new CSS system profile">
+            <button
+              className="text-[10px] px-2 py-1 rounded bg-green-50 text-green-600 hover:bg-green-100"
+              onClick={() => setShowAddForm(!showAddForm)}
+            >
+              {showAddForm ? 'Cancel' : '+ Add'}
+            </button>
+          </Tooltip>
+          <Tooltip content="Load sample CSS system profiles">
+            <button
+              className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100"
+              onClick={() => setSystems(SAMPLE_SYSTEMS)}
+            >
+              Load Sample
+            </button>
+          </Tooltip>
+          <Tooltip content="Remove all system profiles">
+            <button
+              className="text-[10px] px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100"
+              onClick={clearSystems}
+            >
+              Clear
+            </button>
+          </Tooltip>
         </div>
       </div>
 

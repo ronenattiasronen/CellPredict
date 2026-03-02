@@ -2,6 +2,7 @@ import { useScenarioStore } from '../../stores/scenarioStore.js';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { useSystemStore } from '../../stores/systemStore.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
+import { Tooltip } from '../ui/Tooltip.js';
 import type { Scenario } from '../../models/types.js';
 
 export function ScenarioManager() {
@@ -41,13 +42,15 @@ export function ScenarioManager() {
         <h3 className="text-sm font-semibold text-slate-700">
           Scenarios ({scenarios.length})
         </h3>
-        <button
-          className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 disabled:opacity-40"
-          onClick={handleSave}
-          disabled={!canSave}
-        >
-          Save Current
-        </button>
+        <Tooltip content="Save current analysis as a scenario for comparison">
+          <button
+            className="text-[10px] px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 disabled:opacity-40"
+            onClick={handleSave}
+            disabled={!canSave}
+          >
+            Save Current
+          </button>
+        </Tooltip>
       </div>
 
       {sorted.length === 0 ? (
@@ -99,12 +102,14 @@ function ScenarioCard({
         <span className={`text-xs font-bold ${successColor}`}>
           {scenario.success_rate_percent.toFixed(1)}%
         </span>
-        <button
-          className="text-[10px] text-slate-400 hover:text-red-500"
-          onClick={onRemove}
-        >
-          &times;
-        </button>
+        <Tooltip content="Remove this scenario" position="left">
+          <button
+            className="text-[10px] text-slate-400 hover:text-red-500"
+            onClick={onRemove}
+          >
+            &times;
+          </button>
+        </Tooltip>
       </div>
       <div className="text-[10px] text-slate-400 mt-0.5 pl-5">
         Margin: {scenario.median_margin_db >= 0 ? '+' : ''}

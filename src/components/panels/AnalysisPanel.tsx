@@ -9,6 +9,7 @@ import { reversePositioningSweep } from '../../modules/prediction/reverse/revers
 import { runComparisonAtPoint } from '../../modules/prediction/comparison/comparisonEngine.js';
 import type { Technology } from '../../models/types.js';
 import { computeStatistics } from '../../modules/prediction/comparison/statisticsEngine.js';
+import { Tooltip } from '../ui/Tooltip.js';
 
 export function AnalysisPanel() {
   const cells = useCellStore((s) => s.filteredCells)();
@@ -179,42 +180,50 @@ export function AnalysisPanel() {
 
       {/* Module buttons */}
       <div className="space-y-2">
-        <button
-          className="w-full px-3 py-2 rounded text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          onClick={runModule1}
-          disabled={!polygon || cells.length === 0 || isComputing}
-        >
-          Module 1: Best Server Map
-        </button>
+        <Tooltip content="Generate best server coverage map within polygon" position="left">
+          <button
+            className="w-full px-3 py-2 rounded text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            onClick={runModule1}
+            disabled={!polygon || cells.length === 0 || isComputing}
+          >
+            Module 1: Best Server Map
+          </button>
+        </Tooltip>
 
-        <button
-          className="w-full px-3 py-2 rounded text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          onClick={runModule2}
-          disabled={!polygon || !targetPoint || !selectedSystem || isComputing}
-        >
-          Module 2: Reverse ({activeTargetLabel})
-        </button>
+        <Tooltip content="Find optimal deployment positions via reverse analysis" position="left">
+          <button
+            className="w-full px-3 py-2 rounded text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            onClick={runModule2}
+            disabled={!polygon || !targetPoint || !selectedSystem || isComputing}
+          >
+            Module 2: Reverse ({activeTargetLabel})
+          </button>
+        </Tooltip>
 
-        <button
-          className="w-full px-3 py-2 rounded text-xs font-medium bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          onClick={runModule3}
-          disabled={
-            !targetPoint ||
-            !deploymentPoint ||
-            !selectedSystem ||
-            cells.length === 0 ||
-            isComputing
-          }
-        >
-          Module 3: Comparison ({activeTargetLabel})
-        </button>
+        <Tooltip content="Compare CSS system vs serving cells at target point" position="left">
+          <button
+            className="w-full px-3 py-2 rounded text-xs font-medium bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            onClick={runModule3}
+            disabled={
+              !targetPoint ||
+              !deploymentPoint ||
+              !selectedSystem ||
+              cells.length === 0 ||
+              isComputing
+            }
+          >
+            Module 3: Comparison ({activeTargetLabel})
+          </button>
+        </Tooltip>
       </div>
 
       {/* Grid resolution control */}
       <div className="space-y-1">
-        <label className="text-xs text-slate-500">
-          Grid Resolution: {gridResolutionM}m
-        </label>
+        <Tooltip content="Grid spacing in meters — finer means more accurate but slower" position="left">
+          <label className="text-xs text-slate-500">
+            Grid Resolution: {gridResolutionM}m
+          </label>
+        </Tooltip>
         <input
           type="range"
           min={25}

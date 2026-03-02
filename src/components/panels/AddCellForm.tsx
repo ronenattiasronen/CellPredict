@@ -1,35 +1,68 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useCellStore } from '../../stores/cellStore.js';
+import { TECHNOLOGY_DEFAULTS } from '../../constants/technologyDefaults.js';
 import type { Cell, Technology, NetworkOperator } from '../../models/types.js';
 
 interface AddCellFormProps {
   onClose: () => void;
 }
 
-const DEFAULTS = {
+const DEFAULT_TECH: Technology = '4G';
+
+const INITIAL_FORM = {
   name: '',
   latitude: 32.0741,
   longitude: 34.7922,
   network: 'Cellcom' as NetworkOperator,
-  technology: '4G' as Technology,
-  frequency_mhz: 1800,
+  technology: DEFAULT_TECH as Technology,
+  frequency_mhz: TECHNOLOGY_DEFAULTS[DEFAULT_TECH].frequency_mhz,
   antenna_height_m: 35,
-  tx_power_dbm: 43,
-  antenna_gain_dbi: 17,
+  tx_power_dbm: TECHNOLOGY_DEFAULTS[DEFAULT_TECH].tx_power_dbm,
+  antenna_gain_dbi: TECHNOLOGY_DEFAULTS[DEFAULT_TECH].antenna_gain_dbi,
   mechanical_tilt: 2,
   electrical_tilt: 4,
-  qhyst_db: 4,
-  qrxlevmin_dbm: -115,
+  qhyst_db: TECHNOLOGY_DEFAULTS[DEFAULT_TECH].qhyst_db,
+  qrxlevmin_dbm: TECHNOLOGY_DEFAULTS[DEFAULT_TECH].qrxlevmin_dbm,
 };
 
+/** Fields that get auto-updated when switching technology */
+type TechDependentField = 'frequency_mhz' | 'tx_power_dbm' | 'antenna_gain_dbi' | 'qhyst_db' | 'qrxlevmin_dbm';
+
 export function AddCellForm({ onClose }: AddCellFormProps) {
-  const [form, setForm] = useState(DEFAULTS);
+  const [form, setForm] = useState(INITIAL_FORM);
   const [error, setError] = useState('');
+  const [touchedFields, setTouchedFields] = useState<Set<TechDependentField>>(new Set());
   const addCell = useCellStore((s) => s.addCell);
 
-  const set = (field: string, value: string | number) =>
+  const set = useCallback((field: string, value: string | number) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    setError('');
+  }, []);
+
+  /** Mark a tech-dependent field as manually touched */
+  const setWithTouch = useCallback((field: TechDependentField, value: number) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    setTouchedFields((prev) => new Set(prev).add(field));
+    setError('');
+  }, []);
+
+  /** When technology changes, update untouched fields to new defaults */
+  const handleTechnologyChange = useCallback((newTech: Technology) => {
+    const profile = TECHNOLOGY_DEFAULTS[newTech];
+    setForm((prev) => {
+      const updated = { ...prev, technology: newTech };
+      const techFields: TechDependentField[] = [
+        'frequency_mhz', 'tx_power_dbm', 'antenna_gain_dbi', 'qhyst_db', 'qrxlevmin_dbm',
+      ];
+      for (const field of techFields) {
+        if (!touchedFields.has(field)) {
+          (updated as Record<string, unknown>)[field] = profile[field];
+        }
+      }
+      return updated;
+    });
+  }, [touchedFields]);
 
   const handleSubmit = () => {
     if (!form.name.trim()) {
@@ -45,6 +78,7 @@ export function AddCellForm({ onClose }: AddCellFormProps) {
       return;
     }
 
+    const profile = TECHNOLOGY_DEFAULTS[form.technology];
     const cellId = uuidv4();
     const cell: Cell = {
       cell_id: cellId,
@@ -59,7 +93,7 @@ export function AddCellForm({ onClose }: AddCellFormProps) {
       antenna_gain_dbi: form.antenna_gain_dbi,
       mechanical_tilt: form.mechanical_tilt,
       electrical_tilt: form.electrical_tilt,
-      qhyst_db: form.qhyst_db,
+      qhyst_db: profile.usesQhyst ? form.qhyst_db : 0,
       qrxlevmin_dbm: form.qrxlevmin_dbm,
       sectors: [0, 120, 240].map((az, i) => ({
         sector_id: `${cellId}-S${i + 1}`,
@@ -72,6 +106,8 @@ export function AddCellForm({ onClose }: AddCellFormProps) {
     addCell(cell);
     onClose();
   };
+
+  const showQhyst = TECHNOLOGY_DEFAULTS[form.technology].usesQhyst;
 
   return (
     <div className="border border-green-200 rounded p-2 space-y-2 bg-green-50/50">
@@ -88,7 +124,7 @@ export function AddCellForm({ onClose }: AddCellFormProps) {
         className="w-full text-xs border border-slate-200 rounded px-2 py-1"
         placeholder="Cell name"
         value={form.name}
-        onChange={(e) => { set('name', e.target.value); setError(''); }}
+        onChange={(e) => set('name', e.target.value)}
       />
 
       {/* Lat / Lng */}
@@ -117,7 +153,7 @@ export function AddCellForm({ onClose }: AddCellFormProps) {
           <select
             className="w-full text-xs border border-slate-200 rounded px-1 py-0.5 mt-0.5"
             value={form.technology}
-            onChange={(e) => set('technology', e.target.value)}
+            onChange={(e) => handleTechnologyChange(e.target.value as Technology)}
           >
             <option value="2G">2G</option>
             <option value="3G">3G</option>
@@ -129,14 +165,14 @@ export function AddCellForm({ onClose }: AddCellFormProps) {
 
       {/* Frequency / Antenna Height */}
       <div className="grid grid-cols-2 gap-1">
-        <NumField label="Freq (MHz)" value={form.frequency_mhz} onChange={(v) => set('frequency_mhz', v)} />
+        <NumField label="Freq (MHz)" value={form.frequency_mhz} onChange={(v) => setWithTouch('frequency_mhz', v)} />
         <NumField label="Ant Height (m)" value={form.antenna_height_m} onChange={(v) => set('antenna_height_m', v)} />
       </div>
 
       {/* TX Power / Antenna Gain */}
       <div className="grid grid-cols-2 gap-1">
-        <NumField label="TX Power (dBm)" value={form.tx_power_dbm} onChange={(v) => set('tx_power_dbm', v)} />
-        <NumField label="Ant Gain (dBi)" value={form.antenna_gain_dbi} onChange={(v) => set('antenna_gain_dbi', v)} />
+        <NumField label="TX Power (dBm)" value={form.tx_power_dbm} onChange={(v) => setWithTouch('tx_power_dbm', v)} />
+        <NumField label="Ant Gain (dBi)" value={form.antenna_gain_dbi} onChange={(v) => setWithTouch('antenna_gain_dbi', v)} />
       </div>
 
       {/* Tilts */}
@@ -145,10 +181,12 @@ export function AddCellForm({ onClose }: AddCellFormProps) {
         <NumField label="Elec Tilt" value={form.electrical_tilt} onChange={(v) => set('electrical_tilt', v)} />
       </div>
 
-      {/* Qhyst / Qrxlevmin */}
-      <div className="grid grid-cols-2 gap-1">
-        <NumField label="Qhyst (dB)" value={form.qhyst_db} onChange={(v) => set('qhyst_db', v)} />
-        <NumField label="Qrxlevmin (dBm)" value={form.qrxlevmin_dbm} onChange={(v) => set('qrxlevmin_dbm', v)} />
+      {/* Qhyst (conditional) / Qrxlevmin */}
+      <div className={`grid ${showQhyst ? 'grid-cols-2' : 'grid-cols-1'} gap-1`}>
+        {showQhyst && (
+          <NumField label="Qhyst (dB)" value={form.qhyst_db} onChange={(v) => setWithTouch('qhyst_db', v)} />
+        )}
+        <NumField label="Qrxlevmin (dBm)" value={form.qrxlevmin_dbm} onChange={(v) => setWithTouch('qrxlevmin_dbm', v)} />
       </div>
 
       {/* Buttons */}
