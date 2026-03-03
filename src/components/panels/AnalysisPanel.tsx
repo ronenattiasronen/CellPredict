@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useCellStore } from '../../stores/cellStore.js';
 import { useSystemStore } from '../../stores/systemStore.js';
+import { useShallow } from 'zustand/react/shallow';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { generateGrid, generateExpandedGrid } from '../../modules/grid/gridGenerator.js';
@@ -14,7 +15,7 @@ import { Tooltip } from '../ui/Tooltip.js';
 import { useBuildingStore } from '../../stores/buildingStore.js';
 
 export function AnalysisPanel() {
-  const cells = useCellStore((s) => s.filteredCells());
+  const cells = useCellStore(useShallow((s) => s.filteredCells()));
   const selectedSystem = useSystemStore((s) => s.selectedSystem());
   const { environmentType, reliabilityPercent, gridResolutionM, hm_m } =
     useUISettingsStore();

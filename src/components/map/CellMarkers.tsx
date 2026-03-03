@@ -2,6 +2,7 @@ import { Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import { useCellStore } from '../../stores/cellStore.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
+import { useShallow } from 'zustand/react/shallow';
 import type { Cell } from '../../models/types.js';
 
 // Color coding by technology
@@ -88,7 +89,7 @@ function CellPopup({ cell }: { cell: Cell }) {
 }
 
 export function CellMarkers() {
-  const filteredCells = useCellStore((s) => s.filteredCells());
+  const filteredCells = useCellStore(useShallow((s) => s.filteredCells()));
   const showLabels = useUISettingsStore((s) => s.showCellLabels);
 
   return (
