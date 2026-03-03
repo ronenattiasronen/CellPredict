@@ -88,7 +88,7 @@ function CellPopup({ cell }: { cell: Cell }) {
 }
 
 export function CellMarkers() {
-  const filteredCells = useCellStore((s) => s.filteredCells)();
+  const filteredCells = useCellStore((s) => s.filteredCells());
   const showLabels = useUISettingsStore((s) => s.showCellLabels);
 
   return (

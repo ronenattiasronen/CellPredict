@@ -232,7 +232,7 @@ Nine improvements implemented across two sessions. All 202 tests pass, typecheck
 - `src/__tests__/services/exportCellsCSV.test.ts`
 - `src/__tests__/constants/sampleDataGenerator.test.ts`
 
-## Session 2 — Files Modified (13)
+## Session 2 — Files Modified (14)
 - `src/components/ui/Tooltip.tsx` (portal + fixed positioning rewrite)
 - `src/services/exportService.ts` (add exportCellsCSV)
 - `src/components/panels/CellPanel.tsx` (Export CSV button + sample dropdown)
@@ -249,3 +249,121 @@ Nine improvements implemented across two sessions. All 202 tests pass, typecheck
 - `src/components/map/MapContainer.tsx` (BuildingLayer)
 - `src/stores/uiSettingsStore.ts` ('buildings' tab type)
 - `src/App.tsx` (generateSampleCells on first mount)
+
+---
+
+# Session 3 — Five Bug Fixes
+
+---
+
+## Bug Fix 1 & 2: Cell Markers Not Updating on Map
+**Status**: COMPLETE
+
+### Problem
+Clearing cells left ghost markers on the map. Loading sample cells (400) didn't update the map — only the original 10 markers persisted.
+
+### Root Cause
+Zustand selector pattern `useCellStore((s) => s.filteredCells)()` subscribed to the function reference (which never changes), not the returned data. Zustand never triggered a re-render.
+
+### Fix
+Changed to `useCellStore((s) => s.filteredCells())` — invoke inside the selector so Zustand sees the actual data change.
+
+### Files Modified
+- `src/components/map/CellMarkers.tsx` (line 91)
+- `src/components/panels/AnalysisPanel.tsx` (lines 17-18)
+
+---
+
+## Bug Fix 3: Module 2 Unrealistic Giant Heatmap
+**Status**: COMPLETE
+
+### Problem
+Module 2 produced a ~20 km rectangular heatmap with a perfectly symmetric circle. CSS systems (1.5-3m antenna) should cover 2-4 km in urban, not 20 km.
+
+### Root Cause (3 converging issues)
+1. **FSPL fallback for low heights**: pathLossEngine fell back to FSPL (free-space) when hb < 10m, drastically underestimating urban path loss
+2. **FSPL-based range estimation**: rangeEstimator used FSPL inversion → returned up to 20 km
+3. **Grid too large**: 20 km buffer at 50m resolution → ~640K grid points
+
+### Fix
+- **pathLossEngine.ts**: New two-tier approach — FSPL for d < 200m (Hata not valid); clamped-Hata (hb=30m) + distance-dependent low-height penalty for d ≥ 200m with low antennas. Penalty: `6 * log10(30/hb) * (1 + d/5)` dB
+- **rangeEstimator.ts**: Rewrote with binary search using full path loss engine + environment-specific caps (dense_urban: 3 km, urban: 5 km, suburban: 8 km, rural: 12 km)
+- **Grid**: Automatically corrected — estimator returns ~2-4 km instead of 20 km → ~14K points instead of ~640K
+
+### Files Modified
+- `src/modules/propagation/pathLossEngine.ts` (clamped-Hata + penalty logic)
+- `src/modules/propagation/rangeEstimator.ts` (binary search + env caps)
+- `src/components/panels/AnalysisPanel.tsx` (pass antenna_height_m)
+
+---
+
+## Bug Fix 4: Results Tab Crash After Module 2
+**Status**: COMPLETE
+
+### Problem
+Clicking Results tab after Module 2 analysis crashed the app with "Maximum call stack size exceeded".
+
+### Root Cause
+`Math.min(...rssValues)` with spread operator — the ~640K grid points exceeded JS call stack limit.
+
+### Fix
+Replaced `Math.min/max` spread with `reduce`-based alternatives (constant stack). Added module type awareness for correct RSS labels. Added empty array guard.
+
+### Files Modified
+- `src/components/panels/ResultsPanel.tsx` (QuickStats rewrite)
+
+---
+
+## Bug Fix 5: Building Interactivity & Map Connection
+**Status**: COMPLETE
+
+### Problem
+Can't tell which building in the panel list corresponds to which on the map. No indication of building size. Unclear if analysis uses them.
+
+### Fix
+- **Selection state**: Added `selectedBuildingId` to buildingStore
+- **Panel click**: Building list items clickable — selected item gets blue highlight, click toggles selection
+- **Map highlight**: Selected building renders with bright blue border on roof
+- **Labels**: Building name/height labels shown at zoom ≥ 17
+- **Fly-to**: Map automatically flies to selected building centroid
+- **Status text**: AnalysisPanel shows "X loaded (used in analysis)" for buildings
+
+### Files Modified
+- `src/stores/buildingStore.ts` (selectedBuildingId + setter)
+- `src/components/panels/BuildingsPanel.tsx` (click handler, highlight)
+- `src/components/map/BuildingLayer.tsx` (selection highlight, labels)
+- `src/components/map/MapContainer.tsx` (add MapBuildingFlyHandler)
+
+### Files Created
+- `src/components/map/MapBuildingFlyHandler.tsx` (fly-to on selection)
+
+---
+
+## Session 3 — Test Updates
+- Updated `pathLossEngine.test.ts`: Replaced 1 test with 4 new tests (clamped-Hata behavior)
+- Rewrote `rangeEstimator.test.ts`: 6 tests (env caps, minimum, CSS system)
+- Updated `rssCalculator.test.ts`: Replaced 1 test with 3 new tests (clamped-Hata for low height)
+
+## Session 3 — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 208 tests pass (202 original + 6 new)
+- [x] `npm run build` — production build succeeds (770 KB)
+
+---
+
+## Session 3 — Files Created (1)
+- `src/components/map/MapBuildingFlyHandler.tsx`
+
+## Session 3 — Files Modified (10)
+- `src/components/map/CellMarkers.tsx` (Zustand selector fix)
+- `src/components/panels/AnalysisPanel.tsx` (Zustand fix + antenna_height_m + buildings status)
+- `src/components/panels/ResultsPanel.tsx` (reduce-based min/max + module type)
+- `src/modules/propagation/pathLossEngine.ts` (clamped-Hata + low-height penalty)
+- `src/modules/propagation/rangeEstimator.ts` (binary search + env caps)
+- `src/stores/buildingStore.ts` (selectedBuildingId)
+- `src/components/panels/BuildingsPanel.tsx` (click handler, selection)
+- `src/components/map/BuildingLayer.tsx` (highlight, labels)
+- `src/components/map/MapContainer.tsx` (MapBuildingFlyHandler)
+- `src/__tests__/modules/propagation/pathLossEngine.test.ts` (4 new tests)
+- `src/__tests__/modules/propagation/rangeEstimator.test.ts` (rewritten, 6 tests)
+- `src/__tests__/modules/propagation/rssCalculator.test.ts` (3 new tests)

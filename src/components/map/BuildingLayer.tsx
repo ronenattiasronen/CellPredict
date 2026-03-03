@@ -15,12 +15,15 @@ const ISO_DY = -0.8;
 /**
  * 2.5D building renderer using Leaflet's GridLayer with canvas tiles.
  * Draws buildings as isometric extruded blocks with footprint, walls, and roof.
+ * Supports selected building highlighting and name/height labels at high zoom.
  */
 class BuildingCanvasLayer extends L.GridLayer {
   private buildings: Building[] = [];
+  private selectedId: string | null = null;
 
-  setData(buildings: Building[]) {
+  setData(buildings: Building[], selectedId: string | null) {
     this.buildings = buildings;
+    this.selectedId = selectedId;
     this.redraw();
   }
 
@@ -37,9 +40,8 @@ class BuildingCanvasLayer extends L.GridLayer {
     if (!map) return tile;
 
     const nwPoint = coords.scaleBy(tileSize);
-    const sePoint = nwPoint.add(tileSize);
     const nw = map.unproject(nwPoint, coords.z);
-    const se = map.unproject(sePoint, coords.z);
+    const se = map.unproject(nwPoint.add(tileSize), coords.z);
 
     // Expand bounds to catch buildings that might extend into tile
     const latPad = 0.002;
@@ -53,14 +55,24 @@ class BuildingCanvasLayer extends L.GridLayer {
     const zoomFactor = Math.pow(2, coords.z - 16);
     const heightScale = HEIGHT_SCALE_BASE * zoomFactor;
 
-    // Filter buildings in this tile's bounds
+    // Draw buildings, selected last so it renders on top
+    let selectedBuilding: Building | null = null;
+
     for (const building of this.buildings) {
-      // Quick bounds check using first coordinate
       if (building.polygon.length < 3) continue;
       const [lng0, lat0] = building.polygon[0];
       if (!tileBounds.contains(L.latLng(lat0, lng0))) continue;
 
-      this.drawBuilding(ctx, building, map, coords, nwPoint, heightScale);
+      if (building.id === this.selectedId) {
+        selectedBuilding = building;
+        continue; // draw last
+      }
+      this.drawBuilding(ctx, building, map, coords, nwPoint, heightScale, false);
+    }
+
+    // Draw selected building on top
+    if (selectedBuilding) {
+      this.drawBuilding(ctx, selectedBuilding, map, coords, nwPoint, heightScale, true);
     }
 
     return tile;
@@ -73,6 +85,7 @@ class BuildingCanvasLayer extends L.GridLayer {
     coords: L.Coords,
     nwPoint: L.Point,
     heightScale: number,
+    isSelected: boolean,
   ) {
     const ring = building.polygon;
     if (ring.length < 3) return;
@@ -95,21 +108,36 @@ class BuildingCanvasLayer extends L.GridLayer {
       roofPoints.push({ x: px + dx, y: py + dy });
     }
 
-    // Color based on height
-    const heightNorm = Math.min(building.height_m / 60, 1); // Normalize 0-60m
-    const baseGray = Math.round(180 - heightNorm * 80); // 180 (low) → 100 (tall)
-    const roofGray = Math.round(200 - heightNorm * 60); // 200 (low) → 140 (tall)
-    const wallGray = Math.round(140 - heightNorm * 60); // 140 (low) → 80 (tall)
+    // Colors — selected buildings get blue tint
+    const heightNorm = Math.min(building.height_m / 60, 1);
+
+    let roofFill: string;
+    let wallFill: string;
+    let baseFill: string;
+    let roofStroke: string;
+
+    if (isSelected) {
+      roofFill = 'rgba(59, 130, 246, 0.85)';   // blue-500
+      wallFill = 'rgba(30, 64, 175, 0.8)';      // blue-800
+      baseFill = 'rgba(96, 165, 250, 0.4)';     // blue-400
+      roofStroke = 'rgba(29, 78, 216, 1)';       // blue-700
+    } else {
+      const baseGray = Math.round(180 - heightNorm * 80);
+      const roofGray = Math.round(200 - heightNorm * 60);
+      const wallGray = Math.round(140 - heightNorm * 60);
+      roofFill = `rgba(${roofGray}, ${roofGray}, ${roofGray + 15}, 0.85)`;
+      wallFill = `rgba(${wallGray}, ${wallGray}, ${wallGray + 10}, 0.8)`;
+      baseFill = `rgba(${baseGray}, ${baseGray}, ${baseGray}, 0.4)`;
+      roofStroke = 'rgba(80, 80, 80, 0.5)';
+    }
 
     // 1. Draw walls (connecting base to roof edges)
-    ctx.fillStyle = `rgba(${wallGray}, ${wallGray}, ${wallGray + 10}, 0.8)`;
+    ctx.fillStyle = wallFill;
     for (let i = 0; i < basePoints.length - 1; i++) {
       const b1 = basePoints[i];
       const b2 = basePoints[i + 1];
       const r1 = roofPoints[i];
       const r2 = roofPoints[i + 1];
-
-      // Only draw walls on the "visible" side (facing the light)
       ctx.beginPath();
       ctx.moveTo(b1.x, b1.y);
       ctx.lineTo(b2.x, b2.y);
@@ -120,8 +148,8 @@ class BuildingCanvasLayer extends L.GridLayer {
     }
 
     // 2. Draw footprint (base)
-    ctx.fillStyle = `rgba(${baseGray}, ${baseGray}, ${baseGray}, 0.4)`;
-    ctx.strokeStyle = `rgba(100, 100, 100, 0.3)`;
+    ctx.fillStyle = baseFill;
+    ctx.strokeStyle = 'rgba(100, 100, 100, 0.3)';
     ctx.lineWidth = 0.5;
     ctx.beginPath();
     ctx.moveTo(basePoints[0].x, basePoints[0].y);
@@ -133,9 +161,9 @@ class BuildingCanvasLayer extends L.GridLayer {
     ctx.stroke();
 
     // 3. Draw roof (top face)
-    ctx.fillStyle = `rgba(${roofGray}, ${roofGray}, ${roofGray + 15}, 0.85)`;
-    ctx.strokeStyle = `rgba(80, 80, 80, 0.5)`;
-    ctx.lineWidth = 0.8;
+    ctx.fillStyle = roofFill;
+    ctx.strokeStyle = roofStroke;
+    ctx.lineWidth = isSelected ? 2.5 : 0.8;
     ctx.beginPath();
     ctx.moveTo(roofPoints[0].x, roofPoints[0].y);
     for (let i = 1; i < roofPoints.length; i++) {
@@ -144,6 +172,41 @@ class BuildingCanvasLayer extends L.GridLayer {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // 4. Selected: extra thick bright blue border on roof
+    if (isSelected) {
+      ctx.strokeStyle = '#2563eb'; // blue-600
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(roofPoints[0].x, roofPoints[0].y);
+      for (let i = 1; i < roofPoints.length; i++) {
+        ctx.lineTo(roofPoints[i].x, roofPoints[i].y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    // 5. Name/height label at high zoom
+    if (coords.z >= 17) {
+      const cx = roofPoints.reduce((s, p) => s + p.x, 0) / roofPoints.length;
+      const cy = roofPoints.reduce((s, p) => s + p.y, 0) / roofPoints.length;
+
+      const label = building.name
+        ? `${building.name.slice(0, 18)} (${building.height_m}m)`
+        : `${building.height_m}m`;
+
+      // Background for readability
+      ctx.font = 'bold 9px sans-serif';
+      const textWidth = ctx.measureText(label).width;
+      ctx.fillStyle = isSelected ? 'rgba(219, 234, 254, 0.9)' : 'rgba(255, 255, 255, 0.85)';
+      ctx.fillRect(cx - textWidth / 2 - 2, cy - 6, textWidth + 4, 12);
+
+      // Text
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isSelected ? '#1d4ed8' : '#374151';
+      ctx.fillText(label, cx, cy);
+    }
   }
 }
 
@@ -155,6 +218,7 @@ export function BuildingLayer() {
   const layerRef = useRef<BuildingCanvasLayer | null>(null);
   const buildings = useBuildingStore((s) => s.buildings);
   const showBuildings = useBuildingStore((s) => s.showBuildings);
+  const selectedBuildingId = useBuildingStore((s) => s.selectedBuildingId);
 
   useEffect(() => {
     const canvasLayer = new BuildingCanvasLayer({ opacity: 1 });
@@ -175,13 +239,13 @@ export function BuildingLayer() {
       if (!map.hasLayer(layerRef.current)) {
         layerRef.current.addTo(map);
       }
-      layerRef.current.setData(buildings);
+      layerRef.current.setData(buildings, selectedBuildingId);
     } else {
       if (map.hasLayer(layerRef.current)) {
         map.removeLayer(layerRef.current);
       }
     }
-  }, [buildings, showBuildings, map]);
+  }, [buildings, showBuildings, selectedBuildingId, map]);
 
   return null;
 }

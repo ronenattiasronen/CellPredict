@@ -11,7 +11,7 @@ describe('estimateMaxRange', () => {
       environmentType: 'urban',
     });
     expect(range).toBeGreaterThan(0);
-    expect(range).toBeLessThanOrEqual(20);
+    expect(range).toBeLessThanOrEqual(5); // urban cap
   });
 
   it('returns larger range for higher power', () => {
@@ -50,18 +50,26 @@ describe('estimateMaxRange', () => {
     expect(range900).toBeGreaterThan(range3500);
   });
 
-  it('caps range at 20 km maximum', () => {
-    const range = estimateMaxRange({
-      tx_power_dbm: 60, // unrealistically high
+  it('respects environment-specific caps', () => {
+    const urbanRange = estimateMaxRange({
+      tx_power_dbm: 60,
       antenna_gain_dbi: 20,
-      frequency_mhz: 100,
+      frequency_mhz: 900,
+      sensitivity_dbm: -130,
+      environmentType: 'urban',
+    });
+    const ruralRange = estimateMaxRange({
+      tx_power_dbm: 60,
+      antenna_gain_dbi: 20,
+      frequency_mhz: 900,
       sensitivity_dbm: -130,
       environmentType: 'rural',
     });
-    expect(range).toBeLessThanOrEqual(20);
+    expect(urbanRange).toBeLessThanOrEqual(5);
+    expect(ruralRange).toBeLessThanOrEqual(12);
   });
 
-  it('returns at least 1 km minimum', () => {
+  it('returns at least 0.5 km minimum', () => {
     const range = estimateMaxRange({
       tx_power_dbm: 10, // very low
       antenna_gain_dbi: 0,
@@ -69,6 +77,19 @@ describe('estimateMaxRange', () => {
       sensitivity_dbm: -50,
       environmentType: 'dense_urban',
     });
-    expect(range).toBeGreaterThanOrEqual(1);
+    expect(range).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('returns realistic urban range for CSS system (low antenna)', () => {
+    const range = estimateMaxRange({
+      tx_power_dbm: 37,
+      antenna_gain_dbi: 6,
+      frequency_mhz: 900,
+      sensitivity_dbm: -105,
+      environmentType: 'urban',
+      antenna_height_m: 2, // CSS system height
+    });
+    expect(range).toBeGreaterThan(0.5);
+    expect(range).toBeLessThanOrEqual(5); // urban cap
   });
 });

@@ -3,7 +3,7 @@ import { useCellStore } from '../../stores/cellStore.js';
 import { exportResultsCSV, downloadFile } from '../../services/exportService.js';
 import { generateKML, downloadKML } from '../../services/kmlExporter.js';
 import { Tooltip } from '../ui/Tooltip.js';
-import type { AnalysisStatistics, GridPointResult } from '../../models/types.js';
+import type { AnalysisStatistics, GridPointResult, AnalysisModuleType } from '../../models/types.js';
 
 export function ResultsPanel() {
   const results = useMapInteractionStore((s) => s.heatmapResults);
@@ -39,7 +39,7 @@ export function ResultsPanel() {
       {selectedPoint && <PointDetail point={selectedPoint} />}
 
       {/* Quick stats from results */}
-      {!stats && <QuickStats results={results} />}
+      {!stats && <QuickStats results={results} moduleType={activeLayer?.moduleType} />}
 
       {/* Export buttons */}
       <ExportButtons results={results} />
@@ -130,21 +130,27 @@ function BreakdownBar({
   );
 }
 
-function QuickStats({ results }: { results: GridPointResult[] }) {
-  const rssValues = results.map(
-    (r) => r.system_rss_dbm ?? r.serving_cell_rss_dbm,
-  );
-  const min = Math.min(...rssValues);
-  const max = Math.max(...rssValues);
+function QuickStats({ results, moduleType }: { results: GridPointResult[]; moduleType?: AnalysisModuleType }) {
+  const rssValues = results
+    .map((r) => moduleType === 'module2' ? r.system_rss_dbm : (r.system_rss_dbm ?? r.serving_cell_rss_dbm))
+    .filter((v): v is number => v !== undefined);
+
+  if (rssValues.length === 0) return null;
+
+  // Use reduce instead of Math.min(...spread) to avoid stack overflow on large arrays
+  const min = rssValues.reduce((a, b) => (b < a ? b : a), Infinity);
+  const max = rssValues.reduce((a, b) => (b > a ? b : a), -Infinity);
   const avg = rssValues.reduce((a, b) => a + b, 0) / rssValues.length;
+
+  const label = moduleType === 'module2' ? 'System RSS' : 'RSS';
 
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-slate-600">Quick Stats</div>
       <div className="grid grid-cols-3 gap-2">
-        <StatCard label="Min RSS" value={`${min.toFixed(1)} dBm`} color="text-slate-600" />
-        <StatCard label="Avg RSS" value={`${avg.toFixed(1)} dBm`} color="text-slate-600" />
-        <StatCard label="Max RSS" value={`${max.toFixed(1)} dBm`} color="text-slate-600" />
+        <StatCard label={`Min ${label}`} value={`${min.toFixed(1)} dBm`} color="text-slate-600" />
+        <StatCard label={`Avg ${label}`} value={`${avg.toFixed(1)} dBm`} color="text-slate-600" />
+        <StatCard label={`Max ${label}`} value={`${max.toFixed(1)} dBm`} color="text-slate-600" />
       </div>
     </div>
   );

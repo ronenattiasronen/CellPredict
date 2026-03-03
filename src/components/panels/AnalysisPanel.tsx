@@ -14,8 +14,8 @@ import { Tooltip } from '../ui/Tooltip.js';
 import { useBuildingStore } from '../../stores/buildingStore.js';
 
 export function AnalysisPanel() {
-  const cells = useCellStore((s) => s.filteredCells)();
-  const selectedSystem = useSystemStore((s) => s.selectedSystem)();
+  const cells = useCellStore((s) => s.filteredCells());
+  const selectedSystem = useSystemStore((s) => s.selectedSystem());
   const { environmentType, reliabilityPercent, gridResolutionM, hm_m } =
     useUISettingsStore();
 
@@ -82,6 +82,7 @@ export function AnalysisPanel() {
           sensitivity_dbm: selectedSystem.sensitivity_dbm,
           environmentType,
           additional_losses_db: selectedSystem.additional_losses_db,
+          antenna_height_m: selectedSystem.antenna_height_m,
         });
         const grid = generateExpandedGrid(polygon, gridResolutionM, bufferKm);
         setComputeProgress(20);
@@ -162,7 +163,7 @@ export function AnalysisPanel() {
         <StatusRow label="Polygon" ok={!!polygon} detail={polygon ? 'Drawn' : 'Not drawn'} />
         <StatusRow label="Target" ok={targetPoints.length > 0} detail={targetDetail} />
         <StatusRow label="Deploy" ok={!!deploymentPoint} detail={deploymentPoint ? `${deploymentPoint.lat.toFixed(4)}, ${deploymentPoint.lng.toFixed(4)}` : 'Not placed'} />
-        <StatusRow label="Buildings" ok={buildings.length > 0} detail={buildings.length > 0 ? `${buildings.length} loaded` : 'None'} />
+        <StatusRow label="Buildings" ok={buildings.length > 0} detail={buildings.length > 0 ? `${buildings.length} loaded (used in analysis)` : 'None'} />
       </div>
 
       {/* Target selector — shown when multiple targets exist */}

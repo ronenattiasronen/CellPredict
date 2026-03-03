@@ -12,6 +12,8 @@ export function BuildingsPanel() {
     loadFromGeoJSON,
     addBuildings,
     clearBuildings,
+    selectedBuildingId,
+    setSelectedBuildingId,
   } = useBuildingStore();
 
   const [isFetching, setIsFetching] = useState(false);
@@ -182,18 +184,23 @@ export function BuildingsPanel() {
         </div>
       )}
 
-      {/* Building list (condensed) */}
+      {/* Building list (condensed, clickable) */}
       {buildings.length > 0 && (
         <div className="max-h-40 overflow-y-auto space-y-0.5">
           {buildings.slice(0, 50).map((b) => (
             <div
               key={b.id}
-              className="text-[10px] text-slate-500 px-1 py-0.5 rounded hover:bg-slate-50 flex items-center justify-between"
+              className={`text-[10px] px-1 py-0.5 rounded flex items-center justify-between cursor-pointer transition-colors ${
+                b.id === selectedBuildingId
+                  ? 'bg-blue-100 text-blue-700'
+                  : 'text-slate-500 hover:bg-slate-50'
+              }`}
+              onClick={() => setSelectedBuildingId(b.id === selectedBuildingId ? null : b.id)}
             >
               <span className="truncate flex-1">
                 {b.name || b.id.slice(0, 12)}
               </span>
-              <span className="text-slate-400 ml-2 shrink-0">
+              <span className={`ml-2 shrink-0 ${b.id === selectedBuildingId ? 'text-blue-500' : 'text-slate-400'}`}>
                 {b.height_m}m · {b.material}
               </span>
             </div>

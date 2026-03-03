@@ -10,6 +10,8 @@ export interface BuildingStoreState {
   showBuildings: boolean;
   /** True when the user is drawing a building polygon on the map */
   isDrawingBuilding: boolean;
+  /** Currently selected building for highlight/fly-to */
+  selectedBuildingId: string | null;
 
   // Actions
   addBuilding: (building: Omit<Building, 'id'>) => string;
@@ -18,6 +20,7 @@ export interface BuildingStoreState {
   clearBuildings: () => void;
   setShowBuildings: (show: boolean) => void;
   setIsDrawingBuilding: (drawing: boolean) => void;
+  setSelectedBuildingId: (id: string | null) => void;
 
   /**
    * Load buildings from a GeoJSON FeatureCollection.
@@ -60,6 +63,7 @@ export const useBuildingStore = create<BuildingStoreState>((set) => ({
   buildings: [],
   showBuildings: true,
   isDrawingBuilding: false,
+  selectedBuildingId: null,
 
   addBuilding: (building) => {
     const id = generateId();
@@ -81,11 +85,13 @@ export const useBuildingStore = create<BuildingStoreState>((set) => ({
       buildings: state.buildings.filter((b) => b.id !== id),
     })),
 
-  clearBuildings: () => set({ buildings: [] }),
+  clearBuildings: () => set({ buildings: [], selectedBuildingId: null }),
 
   setShowBuildings: (show) => set({ showBuildings: show }),
 
   setIsDrawingBuilding: (drawing) => set({ isDrawingBuilding: drawing }),
+
+  setSelectedBuildingId: (id) => set({ selectedBuildingId: id }),
 
   loadFromGeoJSON: (geojson) => {
     const newBuildings: Omit<Building, 'id'>[] = [];

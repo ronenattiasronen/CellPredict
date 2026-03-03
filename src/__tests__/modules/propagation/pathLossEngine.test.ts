@@ -25,7 +25,7 @@ describe('calculatePathLoss', () => {
     expect(result.model).toBe('cost231');
   });
 
-  it('falls back to FSPL for very low antenna height', () => {
+  it('uses clamped Hata for low antenna height at distance >= 200m', () => {
     const result = calculatePathLoss({
       frequency_mhz: 900,
       hb_m: 2, // CSS system height
@@ -33,9 +33,76 @@ describe('calculatePathLoss', () => {
       distance_km: 1,
       environmentType: 'urban',
     });
-    expect(result.model).toBe('fspl');
+    // At >= 200m distance, low heights use clamped-Hata (not FSPL)
+    expect(result.model).toBe('okumura-hata');
     expect(result.confidenceChecks.length).toBeGreaterThan(0);
-    expect(result.confidenceChecks[0].level).toBe('low');
+    expect(result.confidenceChecks.some((c) => c.parameter === 'hb' && c.level === 'low')).toBe(true);
+    // Path loss should be realistic for urban at 1km (> 100 dB)
+    expect(result.pathLoss_dB).toBeGreaterThan(100);
+  });
+
+  it('uses FSPL for low antenna height at very short distance', () => {
+    const result = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 2, // CSS system height
+      hm_m: 1.5,
+      distance_km: 0.1, // 100m — below 200m threshold
+      environmentType: 'urban',
+    });
+    expect(result.model).toBe('fspl');
+  });
+
+  it('produces higher path loss for low height than normal height at same distance', () => {
+    const lowHeight = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 2,
+      hm_m: 1.5,
+      distance_km: 3,
+      environmentType: 'urban',
+    });
+    const normalHeight = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 50,
+      hm_m: 1.5,
+      distance_km: 3,
+      environmentType: 'urban',
+    });
+    expect(lowHeight.pathLoss_dB).toBeGreaterThan(normalHeight.pathLoss_dB);
+  });
+
+  it('low-height penalty increases with distance', () => {
+    const at1km = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 2,
+      hm_m: 1.5,
+      distance_km: 1,
+      environmentType: 'urban',
+    });
+    const at5km = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 2,
+      hm_m: 1.5,
+      distance_km: 5,
+      environmentType: 'urban',
+    });
+    const normal1 = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 50,
+      hm_m: 1.5,
+      distance_km: 1,
+      environmentType: 'urban',
+    });
+    const normal5 = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 50,
+      hm_m: 1.5,
+      distance_km: 5,
+      environmentType: 'urban',
+    });
+    // Low-height delta should be larger than normal-height delta
+    const lowDelta = at5km.pathLoss_dB - at1km.pathLoss_dB;
+    const normalDelta = normal5.pathLoss_dB - normal1.pathLoss_dB;
+    expect(lowDelta).toBeGreaterThan(normalDelta);
   });
 
   it('falls back to FSPL for very short distance', () => {

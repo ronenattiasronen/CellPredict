@@ -82,9 +82,22 @@ describe('calculateRSS', () => {
     expect(r50.rss_dbm - r90.rss_dbm).toBeCloseTo(8, 10); // 8 dB difference
   });
 
-  it('uses FSPL model for low system antenna height', () => {
+  it('uses clamped Hata model for low system antenna height at distance >= 200m', () => {
     const result = calculateRSS({ ...defaultParams, hb_m: 2 });
-    expect(result.model).toBe('fspl');
+    // At 2 km distance with low height, engine uses clamped-Hata (not FSPL)
+    expect(result.model).toBe('okumura-hata');
     expect(result.confidenceChecks.length).toBeGreaterThan(0);
+    expect(result.confidenceChecks.some((c) => c.parameter === 'hb' && c.level === 'low')).toBe(true);
+  });
+
+  it('uses FSPL model for low system antenna height at very short distance', () => {
+    const result = calculateRSS({ ...defaultParams, hb_m: 2, distance_km: 0.1 });
+    expect(result.model).toBe('fspl');
+  });
+
+  it('produces weaker RSS for low antenna height than normal height', () => {
+    const low = calculateRSS({ ...defaultParams, hb_m: 2 });
+    const normal = calculateRSS(defaultParams); // hb_m: 50
+    expect(low.rss_dbm).toBeLessThan(normal.rss_dbm);
   });
 });

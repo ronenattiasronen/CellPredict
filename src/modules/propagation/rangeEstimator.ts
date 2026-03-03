@@ -1,22 +1,28 @@
 // ============================================================
 // Range Estimator — Estimate maximum coverage range
 // ============================================================
-// Uses FSPL to approximate max distance where RSS stays above
-// receiver sensitivity. This is a conservative upper bound.
+// Uses binary search with the full path loss engine for accurate
+// range estimation, including environment-specific hard caps.
 
 import type { EnvironmentType } from '../../models/types.js';
-import { FSPL_URBAN_MARGINS } from '../../constants/propagationConstants.js';
+import { calculatePathLoss } from './pathLossEngine.js';
+
+/** Hard caps on max range by environment (km) */
+const RANGE_CAPS: Record<string, number> = {
+  dense_urban: 3,
+  urban: 5,
+  suburban: 8,
+  rural: 12,
+};
 
 /**
  * Estimate the maximum range (in km) at which a transmitter's signal
  * would still be above the receiver sensitivity threshold.
  *
- * Uses FSPL inversion:
- *   FSPL = 20*log10(d_m) + 20*log10(f_mhz) - 27.55
- *   maxPathLoss = txPower + txGain - sensitivity
- *   d_m = 10^((maxPathLoss - margin - 20*log10(f_mhz) + 27.55) / 20)
+ * Uses binary search with the full path loss engine (Hata/COST-231/FSPL
+ * with low-height correction) for accurate estimation.
  *
- * @returns Max range in km, capped at 20 km (Hata model limit)
+ * @returns Max range in km, capped by environment type
  */
 export function estimateMaxRange(params: {
   tx_power_dbm: number;
@@ -25,6 +31,7 @@ export function estimateMaxRange(params: {
   sensitivity_dbm: number;
   environmentType: EnvironmentType;
   additional_losses_db?: number;
+  antenna_height_m?: number;
 }): number {
   const {
     tx_power_dbm,
@@ -33,16 +40,35 @@ export function estimateMaxRange(params: {
     sensitivity_dbm,
     environmentType,
     additional_losses_db = 0,
+    antenna_height_m = 30,
   } = params;
 
-  const urbanMargin = FSPL_URBAN_MARGINS[environmentType] ?? 12;
-  const maxPathLoss = tx_power_dbm + antenna_gain_dbi - sensitivity_dbm - additional_losses_db;
-  const freqTerm = 20 * Math.log10(Math.max(frequency_mhz, 1));
+  const envCap = RANGE_CAPS[environmentType] ?? 12;
+  const maxAllowablePathLoss = tx_power_dbm + antenna_gain_dbi - sensitivity_dbm - additional_losses_db;
 
-  const exponent = (maxPathLoss - urbanMargin - freqTerm + 27.55) / 20;
-  const distance_m = Math.pow(10, exponent);
-  const distance_km = distance_m / 1000;
+  // Binary search for the distance where path loss equals max allowable
+  let lo = 0.1; // 100m minimum
+  let hi = envCap;
 
-  // Cap at 20 km (Hata model practical limit) and min 1 km
-  return Math.max(1, Math.min(distance_km, 20));
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    const plResult = calculatePathLoss({
+      frequency_mhz,
+      hb_m: antenna_height_m,
+      hm_m: 1.5,
+      distance_km: mid,
+      environmentType,
+    });
+
+    if (plResult.pathLoss_dB < maxAllowablePathLoss) {
+      lo = mid; // can still go further
+    } else {
+      hi = mid; // too far
+    }
+  }
+
+  const estimatedRange = (lo + hi) / 2;
+
+  // Apply environment cap and minimum 0.5 km
+  return Math.max(0.5, Math.min(estimatedRange, envCap));
 }
