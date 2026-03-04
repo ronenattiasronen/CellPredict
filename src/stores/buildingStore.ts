@@ -50,6 +50,16 @@ function extractHeight(props: Record<string, unknown>): number {
   return 12;
 }
 
+/** Build a meaningful name from GeoJSON properties */
+function buildGeoJSONName(props: Record<string, unknown>): string {
+  if (props['name'] && typeof props['name'] === 'string') return props['name'];
+  const houseNum = props['addr:housenumber'] ?? props['housenumber'];
+  const street = props['addr:street'] ?? props['street'];
+  if (houseNum && street) return `${String(houseNum)} ${String(street)}`;
+  if (street) return String(street);
+  return '';
+}
+
 /** Extract material from GeoJSON properties */
 function extractMaterial(props: Record<string, unknown>): BuildingMaterial {
   const mat = String(props['building:material'] ?? props['material'] ?? '').toLowerCase();
@@ -120,8 +130,16 @@ export const useBuildingStore = create<BuildingStoreState>((set) => ({
           ? props['building:levels'] as number
           : undefined,
         material: extractMaterial(props),
-        name: String(props['name'] ?? props['addr:street'] ?? ''),
+        name: buildGeoJSONName(props),
       });
+    }
+
+    // Index unnamed buildings
+    let idx = 1;
+    for (const b of newBuildings) {
+      if (!b.name) {
+        b.name = `Building #${idx++}`;
+      }
     }
 
     if (newBuildings.length > 0) {

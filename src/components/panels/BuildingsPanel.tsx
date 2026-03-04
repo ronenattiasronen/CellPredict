@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { useBuildingStore } from '../../stores/buildingStore.js';
 import { fetchBuildingsFromOSM } from '../../services/osmBuildingService.js';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
@@ -19,6 +19,8 @@ export function BuildingsPanel() {
   const [isFetching, setIsFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [lastFetchCount, setLastFetchCount] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(100);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const polygon = useMapInteractionStore((s) => s.polygon);
@@ -184,39 +186,105 @@ export function BuildingsPanel() {
         </div>
       )}
 
-      {/* Building list (condensed, clickable) */}
+      {/* Building list with search and pagination */}
       {buildings.length > 0 && (
-        <div className="max-h-40 overflow-y-auto space-y-0.5">
-          {buildings.slice(0, 50).map((b) => (
-            <div
-              key={b.id}
-              className={`text-[10px] px-1 py-0.5 rounded flex items-center justify-between cursor-pointer transition-colors ${
-                b.id === selectedBuildingId
-                  ? 'bg-blue-100 text-blue-700'
-                  : 'text-slate-500 hover:bg-slate-50'
-              }`}
-              onClick={() => setSelectedBuildingId(b.id === selectedBuildingId ? null : b.id)}
-            >
-              <span className="truncate flex-1">
-                {b.name || b.id.slice(0, 12)}
-              </span>
-              <span className={`ml-2 shrink-0 ${b.id === selectedBuildingId ? 'text-blue-500' : 'text-slate-400'}`}>
-                {b.height_m}m · {b.material}
-              </span>
-            </div>
-          ))}
-          {buildings.length > 50 && (
-            <div className="text-[10px] text-slate-400 text-center py-1">
-              ... and {buildings.length - 50} more
-            </div>
+        <>
+          {/* Search filter */}
+          {buildings.length > 10 && (
+            <input
+              type="text"
+              placeholder="Search buildings..."
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value); setVisibleCount(100); }}
+              className="w-full text-[10px] px-2 py-1 rounded border border-slate-200 focus:border-blue-400 focus:outline-none"
+            />
           )}
-        </div>
+
+          <BuildingList
+            buildings={buildings}
+            searchQuery={searchQuery}
+            visibleCount={visibleCount}
+            selectedBuildingId={selectedBuildingId}
+            setSelectedBuildingId={setSelectedBuildingId}
+            onShowMore={() => setVisibleCount((c) => c + 100)}
+          />
+        </>
       )}
 
       {buildings.length === 0 && (
         <p className="text-xs text-slate-400 text-center py-2">
           No buildings loaded. Import GeoJSON or fetch from OSM.
         </p>
+      )}
+    </div>
+  );
+}
+
+/** Filterable, paginated building list sub-component */
+function BuildingList({
+  buildings,
+  searchQuery,
+  visibleCount,
+  selectedBuildingId,
+  setSelectedBuildingId,
+  onShowMore,
+}: {
+  buildings: { id: string; name?: string; height_m: number; material: string }[];
+  searchQuery: string;
+  visibleCount: number;
+  selectedBuildingId: string | null;
+  setSelectedBuildingId: (id: string | null) => void;
+  onShowMore: () => void;
+}) {
+  const filtered = useMemo(() => {
+    if (!searchQuery.trim()) return buildings;
+    const q = searchQuery.toLowerCase();
+    return buildings.filter(
+      (b) =>
+        (b.name ?? '').toLowerCase().includes(q) ||
+        `${b.height_m}m`.includes(q) ||
+        b.material.toLowerCase().includes(q),
+    );
+  }, [buildings, searchQuery]);
+
+  const visible = filtered.slice(0, visibleCount);
+  const remaining = filtered.length - visible.length;
+
+  return (
+    <div className="max-h-64 overflow-y-auto space-y-0.5">
+      {searchQuery && (
+        <div className="text-[10px] text-slate-400 px-1">
+          {filtered.length} of {buildings.length} buildings match
+        </div>
+      )}
+      {visible.map((b, idx) => (
+        <div
+          key={b.id}
+          className={`text-[10px] px-1 py-0.5 rounded flex items-center justify-between cursor-pointer transition-colors ${
+            b.id === selectedBuildingId
+              ? 'bg-blue-100 text-blue-700'
+              : 'text-slate-500 hover:bg-slate-50'
+          }`}
+          onClick={() => setSelectedBuildingId(b.id === selectedBuildingId ? null : b.id)}
+        >
+          <span className="shrink-0 w-5 text-slate-400 text-right mr-1">
+            {idx + 1}.
+          </span>
+          <span className="truncate flex-1">
+            {b.name || b.id.slice(0, 12)}
+          </span>
+          <span className={`ml-2 shrink-0 ${b.id === selectedBuildingId ? 'text-blue-500' : 'text-slate-400'}`}>
+            {b.height_m}m · {b.material}
+          </span>
+        </div>
+      ))}
+      {remaining > 0 && (
+        <button
+          className="w-full text-[10px] text-blue-500 hover:text-blue-700 text-center py-1 hover:bg-blue-50 rounded"
+          onClick={onShowMore}
+        >
+          Show more ({remaining} remaining)
+        </button>
       )}
     </div>
   );

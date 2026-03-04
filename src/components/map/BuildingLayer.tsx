@@ -1,8 +1,21 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { useBuildingStore } from '../../stores/buildingStore.js';
 import type { Building } from '../../models/types.js';
+
+/** Check if a point [lng, lat] is inside a polygon ring using ray-casting */
+function pointInPolygon(lng: number, lat: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    if (((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
 
 // Height-to-pixel scale at zoom level 16 (reference)
 const HEIGHT_SCALE_BASE = 0.4;
@@ -219,6 +232,36 @@ export function BuildingLayer() {
   const buildings = useBuildingStore((s) => s.buildings);
   const showBuildings = useBuildingStore((s) => s.showBuildings);
   const selectedBuildingId = useBuildingStore((s) => s.selectedBuildingId);
+  const buildingsRef = useRef<Building[]>([]);
+  buildingsRef.current = buildings;
+
+  // Click handler: find building under click point
+  const handleMapClick = useCallback(
+    (e: L.LeafletMouseEvent) => {
+      if (!useBuildingStore.getState().showBuildings) return;
+      const blds = buildingsRef.current;
+      if (blds.length === 0) return;
+
+      const { lng, lat } = e.latlng;
+      // Search in reverse so topmost (last rendered) building is picked first
+      for (let i = blds.length - 1; i >= 0; i--) {
+        if (pointInPolygon(lng, lat, blds[i].polygon)) {
+          const clickedId = blds[i].id;
+          const currentId = useBuildingStore.getState().selectedBuildingId;
+          useBuildingStore.getState().setSelectedBuildingId(
+            clickedId === currentId ? null : clickedId,
+          );
+          return;
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    map.on('click', handleMapClick);
+    return () => { map.off('click', handleMapClick); };
+  }, [map, handleMapClick]);
 
   useEffect(() => {
     const canvasLayer = new BuildingCanvasLayer({ opacity: 1 });

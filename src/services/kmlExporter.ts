@@ -134,10 +134,10 @@ function getResultColor(r: GridPointResult): string {
   if (r.decision_result !== undefined && r.margin_db !== undefined) {
     if (r.decision_result === 'FAILURE') return FAILURE_COLOR;
     if (r.decision_result === 'PARTIAL') return PARTIAL_COLOR;
-    return getColorForValue(r.margin_db, DETAILED_DECISION_COLORS);
+    return getColorForValue(r.margin_db, DETAILED_DECISION_COLORS) ?? '#006400';
   }
   const rss = r.system_rss_dbm ?? r.serving_cell_rss_dbm;
-  return getColorForValue(rss, DETAILED_RSS_COLORS);
+  return getColorForValue(rss, DETAILED_RSS_COLORS) ?? '#808080';
 }
 
 function generateFanCoords(

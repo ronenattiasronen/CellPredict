@@ -97,14 +97,32 @@ export async function fetchBuildingsFromOSM(bounds: {
       polygon.push([...first]);
     }
 
+    // Build a meaningful name from available OSM tags
+    let name = '';
+    if (tags['name']) {
+      name = tags['name'];
+    } else if (tags['addr:housenumber'] && tags['addr:street']) {
+      name = `${tags['addr:housenumber']} ${tags['addr:street']}`;
+    } else if (tags['addr:street']) {
+      name = tags['addr:street'];
+    }
+
     buildings.push({
       id: generateId(),
       polygon,
       height_m: extractHeight(tags),
       floors: tags['building:levels'] ? parseInt(tags['building:levels'], 10) : undefined,
       material: extractMaterial(tags),
-      name: tags['name'] ?? tags['addr:street'] ?? '',
+      name,
     });
+  }
+
+  // Add sequential index to buildings without unique names for identification
+  let unnamedIdx = 1;
+  for (const b of buildings) {
+    if (!b.name) {
+      b.name = `Building #${unnamedIdx++}`;
+    }
   }
 
   return buildings;

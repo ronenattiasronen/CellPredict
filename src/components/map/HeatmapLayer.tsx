@@ -132,11 +132,11 @@ class HeatmapCanvasLayer extends L.GridLayer {
     if (result.decision_result === 'FAILURE') return FAILURE_COLOR;
     if (result.decision_result === 'PARTIAL') return PARTIAL_COLOR;
 
-    // SUCCESS — color by margin
+    // SUCCESS — color by margin (always valid for decision margins)
     return getColorForValue(
       result.margin_db ?? 0,
       DETAILED_DECISION_COLORS,
-    );
+    ) ?? '#006400';
   }
 }
 

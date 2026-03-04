@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { useCellStore } from '../../stores/cellStore.js';
+import { useShallow } from 'zustand/react/shallow';
 import type { Cell, Sector } from '../../models/types.js';
 
 // Color coding by technology (with transparency)
@@ -62,7 +63,7 @@ function createSectorPolygon(
 
 export function SectorFans() {
   const map = useMap();
-  const filteredCells = useCellStore((s) => s.filteredCells)();
+  const filteredCells = useCellStore(useShallow((s) => s.filteredCells()));
 
   useEffect(() => {
     const layers: L.Polygon[] = [];

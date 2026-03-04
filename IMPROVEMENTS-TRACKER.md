@@ -367,3 +367,95 @@ Can't tell which building in the panel list corresponds to which on the map. No 
 - `src/__tests__/modules/propagation/pathLossEngine.test.ts` (4 new tests)
 - `src/__tests__/modules/propagation/rangeEstimator.test.ts` (rewritten, 6 tests)
 - `src/__tests__/modules/propagation/rssCalculator.test.ts` (3 new tests)
+
+---
+
+# Session 4 — Five More Improvements
+
+---
+
+## Bug Fix 6 & 7: Sector Fans Not Clearing/Updating on Map
+**Status**: COMPLETE
+
+### Problem
+Sector direction fans persisted after clearing cells and didn't update when loading new samples.
+
+### Root Cause
+Same Zustand selector bug as CellMarkers — `SectorFans.tsx` used `useCellStore((s) => s.filteredCells)()`.
+
+### Fix
+Added `useShallow` import, changed to `useCellStore(useShallow((s) => s.filteredCells()))`.
+
+### Files Modified
+- `src/components/map/SectorFans.tsx`
+
+---
+
+## Bug Fix 8: No Way to Erase Drawn Polygon on Map
+**Status**: COMPLETE
+
+### Problem
+Users expected to interact with the polygon directly on the map to delete it.
+
+### Fix
+Added click handler on the rendered polygon. Clicking opens a Leaflet popup with a "Delete Polygon" button. Toolbar "Clear" button also still works.
+
+### Files Modified
+- `src/components/map/DrawingTools.tsx`
+
+---
+
+## Bug Fix 9: Grey/Black Squares Around Module 2 Heatmap
+**Status**: COMPLETE
+
+### Problem
+Heatmap rendered all grid points including "no coverage" areas (<-105 dBm) as grey squares.
+
+### Fix
+Changed `getColorForValue()` to return `null` for the worst (last) color band. Existing `if (!color) continue` logic in heatmap renderers auto-skips these points.
+
+### Files Modified
+- `src/constants/heatmapColors.ts` (getColorForValue returns null for no-coverage)
+- `src/components/map/HeatmapLayer.tsx` (null fallback for decision colors)
+- `src/components/map/HeatmapLayers.tsx` (null fallback for decision colors)
+- `src/services/kmlExporter.ts` (null fallback for getColorForValue calls)
+
+---
+
+## Bug Fix 10: Building Data Quality & Interaction
+**Status**: COMPLETE
+
+### Problem
+- Many buildings had identical names (falling back to street name only)
+- Only 50 buildings shown in panel; 581+ hidden behind "... and more"
+- Buildings could only be selected from panel, not by clicking on map
+
+### Fix
+**5a — Better names:** OSM service now uses `housenumber + street` combo. Unnamed buildings get indexed names ("Building #1").
+**5b — Full list:** Removed 50-item hard limit. Added search/filter box, "Show more" pagination (100 at a time), sequential numbering, expanded container.
+**5c — Map click:** Added point-in-polygon click detection on map. Clicking a building on the map selects it (highlights + scrolls in panel).
+
+### Files Modified
+- `src/services/osmBuildingService.ts` (address-based naming + indexing)
+- `src/stores/buildingStore.ts` (GeoJSON name extraction improvement)
+- `src/components/panels/BuildingsPanel.tsx` (search, pagination, indexing)
+- `src/components/map/BuildingLayer.tsx` (map click handler for selection)
+
+---
+
+## Session 4 — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 208 tests pass
+- [x] `npm run build` — production build succeeds (773 KB)
+
+## Session 4 — Files Modified (9)
+- `src/components/map/SectorFans.tsx` (useShallow selector fix)
+- `src/components/map/DrawingTools.tsx` (click-to-delete polygon popup)
+- `src/constants/heatmapColors.ts` (getColorForValue returns null for no-coverage)
+- `src/components/map/HeatmapLayer.tsx` (null fallback)
+- `src/components/map/HeatmapLayers.tsx` (null fallback)
+- `src/services/kmlExporter.ts` (null fallback)
+- `src/services/osmBuildingService.ts` (address-based naming)
+- `src/stores/buildingStore.ts` (GeoJSON name extraction)
+- `src/components/panels/BuildingsPanel.tsx` (search, pagination, map click)
+- `src/components/map/BuildingLayer.tsx` (map click handler)

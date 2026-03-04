@@ -83,14 +83,18 @@ export const BEST_SERVER_PALETTE: string[] = [
 /**
  * Get the color for a given RSS value from a color band array.
  * Color bands are checked from first to last; first match wins.
+ * Returns null for the worst (last) band — these "no coverage" points
+ * are not rendered on the heatmap, avoiding grey squares at coverage edges.
  */
-export function getColorForValue(value: number, bands: ColorBand[]): string {
-  for (const band of bands) {
+export function getColorForValue(value: number, bands: ColorBand[]): string | null {
+  for (let i = 0; i < bands.length; i++) {
+    const band = bands[i];
     if (value > band.min && value <= band.max) {
+      // Last band = "no coverage" → return null so heatmap skips rendering
+      if (i === bands.length - 1) return null;
       return band.color;
     }
   }
-  // Edge case: value exactly equals the first band's min
-  // Return the last band's color (worst case)
-  return bands[bands.length - 1].color;
+  // Edge case: value below all bands → no coverage
+  return null;
 }
