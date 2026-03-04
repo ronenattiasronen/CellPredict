@@ -47,26 +47,6 @@ export function DrawingTools() {
         fillColor: '#3b82f6',
         fillOpacity: 0.1,
         dashArray: '5, 5',
-        interactive: true,
-      });
-      layer.on('click', (e: L.LeafletMouseEvent) => {
-        L.DomEvent.stopPropagation(e as unknown as Event);
-        const popup = L.popup({ closeButton: false, className: 'polygon-delete-popup' })
-          .setLatLng(e.latlng)
-          .setContent(
-            '<button id="cp-delete-polygon" style="padding:4px 12px;font-size:12px;background:#ef4444;color:white;border:none;border-radius:4px;cursor:pointer;">Delete Polygon</button>',
-          )
-          .openOn(map);
-        // Attach click handler after popup opens
-        setTimeout(() => {
-          const btn = document.getElementById('cp-delete-polygon');
-          if (btn) {
-            btn.addEventListener('click', () => {
-              setPolygon(null);
-              map.closePopup(popup);
-            });
-          }
-        }, 0);
       });
       layer.addTo(map);
       polygonLayerRef.current = layer;
