@@ -1,7 +1,7 @@
 # CellPredict — Improvements Tracker
 
 ## Overview
-Eleven improvements + bug fixes implemented across five sessions. All 219 tests pass, typecheck clean, build succeeds.
+Twelve improvements + bug fixes implemented across five sessions. All 223 tests pass, typecheck clean, build succeeds.
 
 ---
 
@@ -524,3 +524,44 @@ This produces hundreds of comparison results with meaningful, varying statistics
 - `src/modules/prediction/comparison/comparisonEngine.ts` (runComparisonFromModule1)
 - `src/components/panels/AnalysisPanel.tsx` (grid-based Module 3 + prerequisite)
 - `src/components/panels/ResultsPanel.tsx` (TargetResultHighlight)
+
+---
+
+# Session 5b — Fix Unrealistic Margins (-362 dB)
+
+---
+
+## Bug Fix 12: Building Loss Accumulation + Low-Height Penalty Unbounded
+**Status**: COMPLETE
+
+### Problem
+Module 3 produced physically impossible margins (median: -362.6 dB, P5: -594.8 dB). Real RF margins should be -100 to +30 dB. The 97.8% failure rate made Module 3 unusable.
+
+### Root Cause A: Uncapped Building Loss (PRIMARY)
+`buildingLoss.ts` summed attenuation for every building the LoS ray crosses, with no upper bound. In dense Tel Aviv with hundreds of OSM buildings: 20 concrete buildings × 18 dB = 360 dB total. In reality, after 3 concrete walls the signal is below noise floor.
+
+### Root Cause B: Unbounded Low-Height Penalty (SECONDARY)
+`pathLossEngine.ts` penalty formula `6 * log10(30/hb) * (1 + distance_km / 5)` grows linearly with distance without cap. The Hata model is only valid to 20 km.
+
+### Fix
+**Building loss cap (global, affects all modules):**
+- Added `MAX_TOTAL_BUILDING_LOSS_DB = 60` constant (≈3-4 concrete buildings)
+- Total building loss clamped to 60 dB via `Math.min()`
+- Early loop termination when accumulated loss exceeds cap (performance)
+
+**Low-height penalty cap:**
+- Clamped penalty distance to 20 km: `Math.min(distance_km, 20)`
+- Max penalty at 20 km for 2m antenna: 35.3 dB (realistic)
+
+### Files Modified
+- `src/modules/propagation/buildingLoss.ts` (cap + early termination)
+- `src/modules/propagation/pathLossEngine.ts` (clamp penalty distance)
+- `src/__tests__/modules/propagation/buildingLoss.test.ts` (+2 tests)
+- `src/__tests__/modules/propagation/pathLossEngine.test.ts` (+2 tests)
+
+---
+
+## Session 5b — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 223 tests pass (219 existing + 4 new)
+- [x] `npm run build` — production build succeeds (776 KB)

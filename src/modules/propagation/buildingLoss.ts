@@ -27,6 +27,11 @@ const MATERIAL_LOSS_DB: Record<BuildingMaterial, number> = {
 // Additional loss per floor above LoS clearance height
 const LOSS_PER_EXCESS_FLOOR_DB = 3;
 
+// Maximum total building loss (dB).
+// After 3-4 concrete walls the signal is below noise floor (~-110 dBm).
+// Standard RF practice (ITU-R, 3GPP) caps total building penetration at 40-60 dB.
+const MAX_TOTAL_BUILDING_LOSS_DB = 60;
+
 // Speed of light (m/s) for wavelength calculation
 const C_LIGHT = 3e8;
 
@@ -121,8 +126,12 @@ export function calculateBuildingLoss(
   );
 
   const details: BuildingLossResult['details'] = [];
+  let accumulatedLoss = 0;
 
   for (const building of buildings) {
+    // Early termination: if accumulated loss already exceeds cap, skip remaining
+    if (accumulatedLoss >= MAX_TOTAL_BUILDING_LOSS_DB) break;
+
     // Ensure polygon ring is valid (at least 4 points for closed ring)
     if (building.polygon.length < 4) continue;
 
@@ -174,9 +183,11 @@ export function calculateBuildingLoss(
       loss_db,
       height_m: building.height_m,
     });
+    accumulatedLoss += loss_db;
   }
 
-  const totalLoss_db = details.reduce((sum, d) => sum + d.loss_db, 0);
+  // Cap total building loss at realistic maximum
+  const totalLoss_db = Math.min(accumulatedLoss, MAX_TOTAL_BUILDING_LOSS_DB);
 
   return {
     totalLoss_db,

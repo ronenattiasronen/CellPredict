@@ -163,4 +163,42 @@ describe('calculatePathLoss', () => {
     });
     expect(isFinite(result.pathLoss_dB)).toBe(true);
   });
+
+  it('clamps low-height penalty at 20 km — penalty does not grow beyond', () => {
+    const at20km = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 2,
+      hm_m: 1.5,
+      distance_km: 20,
+      environmentType: 'urban',
+    });
+    const at100km = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 2,
+      hm_m: 1.5,
+      distance_km: 100,
+      environmentType: 'urban',
+    });
+    // The base Hata grows with distance, but the low-height PENALTY should NOT
+    // grow beyond what it is at 20 km. So the difference should be modest
+    // (only the base model extrapolation), not 100+ dB from the penalty.
+    const basePLDiff = at100km.pathLoss_dB - at20km.pathLoss_dB;
+    // Before fix: penalty alone at 100km adds ~148 dB extra → diff would be 150+
+    // After fix: penalty is clamped, diff comes only from base model extrapolation (~25 dB)
+    expect(basePLDiff).toBeLessThan(50);
+  });
+
+  it('keeps path loss realistic at extreme distances with low antenna', () => {
+    const result = calculatePathLoss({
+      frequency_mhz: 900,
+      hb_m: 2,
+      hm_m: 1.5,
+      distance_km: 100,
+      environmentType: 'urban',
+    });
+    // With penalty clamped at 20 km, max penalty ≈ 35 dB for 2m antenna
+    // Total path loss should be reasonable, not 300+ dB
+    expect(result.pathLoss_dB).toBeLessThan(250);
+    expect(isFinite(result.pathLoss_dB)).toBe(true);
+  });
 });

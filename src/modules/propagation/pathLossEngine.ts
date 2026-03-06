@@ -168,8 +168,10 @@ function calculateLowHeightPathLoss(params: PathLossParams): PathLossResult {
   }
 
   // Distance-dependent low-height penalty
+  // Clamp distance to Hata maximum (20 km) — penalty should not grow unboundedly
   const heightRatio = HATA_MIN_HEIGHT_M / Math.max(hb_m, 0.5);
-  const penalty_dB = 6 * Math.log10(heightRatio) * (1 + distance_km / 5);
+  const distance_for_penalty = Math.min(distance_km, 20);
+  const penalty_dB = 6 * Math.log10(heightRatio) * (1 + distance_for_penalty / 5);
 
   const confidenceChecks: ConfidenceCheck[] = [
     ...baseChecks,

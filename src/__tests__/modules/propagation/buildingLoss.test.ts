@@ -89,4 +89,31 @@ describe('calculateBuildingLoss', () => {
     const result = calculateBuildingLoss(txPoint, 40, rxPoint, 1.5, [badBuilding], 900);
     expect(result.totalLoss_db).toBe(0);
   });
+
+  it('caps total building loss at 60 dB for many buildings', () => {
+    // Create 10 concrete buildings along the path (each adds 18+ dB)
+    // Uncapped total would be 180+ dB, but should be capped at 60 dB
+    const buildings: Building[] = [];
+    for (let i = 0; i < 10; i++) {
+      const lat = 32.074 + (i + 1) * 0.0004; // spread along path
+      buildings.push(makeBuilding(lat, 34.790, 0.001, 50, 'concrete'));
+    }
+    const result = calculateBuildingLoss(txPoint, 2, rxPoint, 1.5, buildings, 900);
+    expect(result.totalLoss_db).toBeLessThanOrEqual(60);
+    expect(result.buildingsIntersected).toBeGreaterThan(0);
+  });
+
+  it('early terminates when accumulated loss exceeds cap', () => {
+    // 20 buildings along the path — should stop checking after cap is reached
+    const buildings: Building[] = [];
+    for (let i = 0; i < 20; i++) {
+      const lat = 32.074 + (i + 1) * 0.0002;
+      buildings.push(makeBuilding(lat, 34.790, 0.001, 50, 'concrete'));
+    }
+    const result = calculateBuildingLoss(txPoint, 2, rxPoint, 1.5, buildings, 900);
+    // Total must be capped
+    expect(result.totalLoss_db).toBeLessThanOrEqual(60);
+    // Not all 20 buildings should be counted (early termination)
+    expect(result.buildingsIntersected).toBeLessThan(20);
+  });
 });
