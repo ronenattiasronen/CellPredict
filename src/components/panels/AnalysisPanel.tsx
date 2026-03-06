@@ -8,7 +8,7 @@ import { generateGrid, generateExpandedGrid } from '../../modules/grid/gridGener
 import { estimateMaxRange } from '../../modules/propagation/rangeEstimator.js';
 import { generateBestServerMap } from '../../modules/prediction/serving-cell/bestServerMap.js';
 import { reversePositioningSweep } from '../../modules/prediction/reverse/reversePositioning.js';
-import { runComparisonAtPoint } from '../../modules/prediction/comparison/comparisonEngine.js';
+import { runComparisonAtPoint, runComparisonFromModule1 } from '../../modules/prediction/comparison/comparisonEngine.js';
 import type { Technology } from '../../models/types.js';
 import { computeStatistics } from '../../modules/prediction/comparison/statisticsEngine.js';
 import { Tooltip } from '../ui/Tooltip.js';
@@ -110,40 +110,68 @@ export function AnalysisPanel() {
     }, 50);
   }, [polygon, targetPoint, selectedSystem, gridResolutionM, params, activeTargetLabel, setIsComputing, setComputeProgress]);
 
+  // Check if Module 1 has been run (needed for Module 3)
+  const { layers } = useMapInteractionStore();
+  const hasModule1Layer = layers.some((l) => l.moduleType === 'module1');
+
   const runModule3 = useCallback(() => {
     if (!targetPoint || !deploymentPoint || !selectedSystem || cells.length === 0)
       return;
+
+    // Find the most recent Module 1 layer
+    const storeState = useMapInteractionStore.getState();
+    const module1Layers = storeState.layers.filter((l) => l.moduleType === 'module1');
+    const module1Layer = module1Layers[module1Layers.length - 1];
+    if (!module1Layer || module1Layer.results.length === 0) return;
+
     setIsComputing(true);
     setComputeProgress(0);
 
     setTimeout(() => {
       try {
-        setComputeProgress(20);
-        const result = runComparisonAtPoint(
+        setComputeProgress(10);
+
+        // Grid-based comparison using Module 1 results
+        const gridResults = runComparisonFromModule1(
+          module1Layer.results,
+          deploymentPoint,
+          cells,
+          selectedSystem,
+          params,
+          buildings.length > 0 ? buildings : undefined,
+        );
+        setComputeProgress(80);
+
+        // Also compute the target-specific result for prominent display
+        const targetResult = runComparisonAtPoint(
           targetPoint,
           deploymentPoint,
           cells,
           selectedSystem,
           params,
         );
-        const results = [result];
-        const stats = computeStatistics(results);
-        useMapInteractionStore.getState().addLayer({
+        setComputeProgress(90);
+
+        const stats = computeStatistics(gridResults);
+
+        storeState.addLayer({
           name: `Comparison (${activeTargetLabel})`,
           moduleType: 'module3',
-          results,
+          results: gridResults,
           stats,
           visible: true,
           createdAt: Date.now(),
           targetLabel: activeTargetLabel,
         });
-        useMapInteractionStore.getState().setSelectedGridPoint(result);
+
+        // Set target-specific result for prominent display in results panel
+        storeState.setSelectedGridPoint(targetResult);
         setComputeProgress(100);
       } finally {
         setIsComputing(false);
       }
     }, 50);
-  }, [targetPoint, deploymentPoint, selectedSystem, cells, params, activeTargetLabel, setIsComputing, setComputeProgress]);
+  }, [targetPoint, deploymentPoint, selectedSystem, cells, params, activeTargetLabel, buildings, setIsComputing, setComputeProgress]);
 
   // Target status detail
   const targetDetail =
@@ -217,7 +245,14 @@ export function AnalysisPanel() {
           </button>
         </Tooltip>
 
-        <Tooltip content="Compare CSS system vs serving cells at target point" position="left">
+        <Tooltip
+          content={
+            !hasModule1Layer
+              ? 'Run Module 1 (Best Server Map) first'
+              : 'Compare CSS system vs serving cells across coverage area'
+          }
+          position="left"
+        >
           <button
             className="w-full px-3 py-2 rounded text-xs font-medium bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             onClick={runModule3}
@@ -226,6 +261,7 @@ export function AnalysisPanel() {
               !deploymentPoint ||
               !selectedSystem ||
               cells.length === 0 ||
+              !hasModule1Layer ||
               isComputing
             }
           >

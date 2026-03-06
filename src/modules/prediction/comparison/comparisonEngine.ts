@@ -11,6 +11,7 @@ import type {
   ReliabilityLevel,
   GridPointResult,
   Technology,
+  Building,
 } from '../../../models/types.js';
 import { findServingCell } from '../serving-cell/servingCellFinder.js';
 import { calculateReversePositioning } from '../reverse/reversePositioning.js';
@@ -117,4 +118,101 @@ export function runComparisonSweep(
   return grid.map((deploymentPoint) =>
     runComparisonAtPoint(targetPoint, deploymentPoint, cells, system, params),
   );
+}
+
+/**
+ * Run Module 3 comparison using pre-computed Module 1 results.
+ *
+ * Instead of re-computing serving cells, this reuses Module 1's grid data
+ * (serving cell ID, RSS, neighboring cells) and only computes the system RSS
+ * from the fixed deployment point to each grid point. This produces hundreds
+ * of comparison results with meaningful statistics (not binary 0%/100%).
+ *
+ * @param module1Results - Grid points with serving cell data from Module 1
+ * @param deploymentPoint - Fixed CSS system deployment position
+ * @param cells - All cells (needed for Qhyst lookup)
+ * @param system - CSS system profile
+ * @param params - Comparison parameters (environment, reliability, technology)
+ * @param buildings - Optional buildings for line-of-sight loss
+ * @returns Array of comparison results with decision outcomes at each grid point
+ */
+export function runComparisonFromModule1(
+  module1Results: GridPointResult[],
+  deploymentPoint: GeoPoint,
+  cells: Cell[],
+  system: SystemProfile,
+  params: ComparisonParams,
+  buildings?: Building[],
+): GridPointResult[] {
+  const results: GridPointResult[] = [];
+
+  for (const m1Result of module1Results) {
+    // Skip points without serving cell data
+    if (!m1Result.serving_cell_id) continue;
+
+    const gridPoint: GeoPoint = { lat: m1Result.lat, lng: m1Result.lng };
+
+    // Calculate system RSS from deployment point to this grid point
+    const reverseResult = calculateReversePositioning(
+      deploymentPoint,
+      gridPoint,
+      system,
+      {
+        environmentType: params.environmentType,
+        reliabilityPercent: params.reliabilityPercent,
+        hm_m: params.hm_m,
+      },
+      buildings,
+    );
+
+    // Build cell RSS values from Module 1 data (sorted strongest first)
+    const cellRssValues = [
+      m1Result.serving_cell_rss_dbm,
+      ...m1Result.neighboring_cells.map((n) => n.rss_dbm),
+    ].sort((a, b) => b - a);
+
+    // Look up serving cell's Qhyst
+    const servingCell = cells.find((c) => c.cell_id === m1Result.serving_cell_id);
+    const servingQhyst = servingCell?.qhyst_db ?? 4;
+
+    // Apply decision rules
+    const decision = applyDecisionRule(
+      params.technology,
+      cellRssValues,
+      m1Result.serving_cell_rss_dbm,
+      servingQhyst,
+      reverseResult.rss_at_target_dbm,
+      system.qhyst_db,
+    );
+
+    // Combine confidence notes
+    const allNotes = [
+      ...m1Result.confidence_notes,
+      ...reverseResult.confidenceChecks.map((c) => c.message),
+    ];
+
+    // Overall confidence = worst of serving and system
+    const overallConfidence =
+      m1Result.confidence === 'low' || reverseResult.confidenceChecks.some((c) => c.level === 'low')
+        ? 'low'
+        : m1Result.confidence === 'medium' || reverseResult.confidenceChecks.some((c) => c.level === 'medium')
+          ? 'medium'
+          : 'high';
+
+    results.push({
+      lat: m1Result.lat,
+      lng: m1Result.lng,
+      serving_cell_id: m1Result.serving_cell_id,
+      serving_sector_id: m1Result.serving_sector_id,
+      serving_cell_rss_dbm: m1Result.serving_cell_rss_dbm,
+      system_rss_dbm: reverseResult.rss_at_target_dbm,
+      decision_result: decision.result,
+      margin_db: decision.margin_db,
+      confidence: overallConfidence,
+      confidence_notes: allNotes,
+      neighboring_cells: m1Result.neighboring_cells,
+    });
+  }
+
+  return results;
 }

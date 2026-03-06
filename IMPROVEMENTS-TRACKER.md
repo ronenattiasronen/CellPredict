@@ -1,7 +1,7 @@
 # CellPredict — Improvements Tracker
 
 ## Overview
-Nine improvements implemented across two sessions. All 202 tests pass, typecheck clean, build succeeds.
+Eleven improvements + bug fixes implemented across five sessions. All 219 tests pass, typecheck clean, build succeeds.
 
 ---
 
@@ -459,3 +459,68 @@ Changed `getColorForValue()` to return `null` for the worst (last) color band. E
 - `src/stores/buildingStore.ts` (GeoJSON name extraction)
 - `src/components/panels/BuildingsPanel.tsx` (search, pagination, map click)
 - `src/components/map/BuildingLayer.tsx` (map click handler)
+
+---
+
+# Session 5 — Module 3 Fix: Meaningful Comparison Percentages
+
+---
+
+## Bug Fix 11: Module 3 Always Shows 100% or 0% Success
+**Status**: COMPLETE
+
+### Problem
+Module 3 (System vs Cell Comparison) always returned either 100% or 0% success rate. Users couldn't meaningfully compare deployment positions because the result was always binary.
+
+### Root Cause
+`AnalysisPanel.tsx` called `runComparisonAtPoint()` once for a single target-deployment pair, wrapped the result in `[result]`, and computed statistics. With 1 element, statistics are always 0% or 100%.
+
+### Design
+Module 3 now iterates over every point in the Module 1 grid (which already contains serving cell data from Best Server Map analysis). At each grid point:
+1. Reuses serving cell data from Module 1 (no recomputation)
+2. Computes system RSS from the fixed deployment point to that grid point
+3. Applies 2G/3G/4G decision rules
+
+This produces hundreds of comparison results with meaningful, varying statistics.
+
+### Fix
+**New function `runComparisonFromModule1()`** in comparisonEngine.ts:
+- Takes Module 1 results + deployment point + cells + system + params
+- Iterates Module 1 grid, computing system RSS and applying decision rules per point
+- Returns array of GridPointResult with decision outcomes
+
+**Updated `runModule3` handler** in AnalysisPanel.tsx:
+- Finds most recent Module 1 layer from store
+- Feeds Module 1 results to `runComparisonFromModule1()`
+- Also computes target-specific result for prominent display
+- Produces meaningful statistics over 500+ grid points
+
+**Prerequisite check:**
+- Module 3 button disabled with tooltip "Run Module 1 first" when no Module 1 layer exists
+
+**Target result highlight:**
+- New `TargetResultHighlight` component in ResultsPanel.tsx
+- Shows target-specific result prominently (decision, margin, RSS values) above grid statistics
+
+### Files Modified
+- `src/modules/prediction/comparison/comparisonEngine.ts` (new runComparisonFromModule1 function)
+- `src/components/panels/AnalysisPanel.tsx` (rewritten runModule3 handler + prerequisite check)
+- `src/components/panels/ResultsPanel.tsx` (TargetResultHighlight component)
+
+### Files Created
+- `src/__tests__/modules/prediction/comparison/comparisonEngine.test.ts` (11 tests)
+
+---
+
+## Session 5 — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 219 tests pass (208 existing + 11 new)
+- [x] `npm run build` — production build succeeds (776 KB)
+
+## Session 5 — Files Created (1)
+- `src/__tests__/modules/prediction/comparison/comparisonEngine.test.ts`
+
+## Session 5 — Files Modified (3)
+- `src/modules/prediction/comparison/comparisonEngine.ts` (runComparisonFromModule1)
+- `src/components/panels/AnalysisPanel.tsx` (grid-based Module 3 + prerequisite)
+- `src/components/panels/ResultsPanel.tsx` (TargetResultHighlight)

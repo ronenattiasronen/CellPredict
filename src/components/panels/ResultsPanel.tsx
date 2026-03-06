@@ -32,11 +32,17 @@ export function ResultsPanel() {
         )}
       </h3>
 
+      {/* Target-specific result for Module 3 — shown prominently above grid stats */}
+      {activeLayer?.moduleType === 'module3' && selectedPoint && selectedPoint.decision_result && (
+        <TargetResultHighlight point={selectedPoint} targetLabel={activeLayer.targetLabel} />
+      )}
+
       {/* Statistics summary */}
       {stats && <StatisticsSummary stats={stats} />}
 
-      {/* Selected point detail */}
-      {selectedPoint && <PointDetail point={selectedPoint} />}
+      {/* Selected point detail (generic — for clicking grid points) */}
+      {selectedPoint && activeLayer?.moduleType !== 'module3' && <PointDetail point={selectedPoint} />}
+      {selectedPoint && activeLayer?.moduleType === 'module3' && !selectedPoint.decision_result && <PointDetail point={selectedPoint} />}
 
       {/* Quick stats from results */}
       {!stats && <QuickStats results={results} moduleType={activeLayer?.moduleType} />}
@@ -203,6 +209,53 @@ function ExportButtons({ results }: { results: GridPointResult[] }) {
             JSON
           </button>
         </Tooltip>
+      </div>
+    </div>
+  );
+}
+
+function TargetResultHighlight({
+  point,
+  targetLabel,
+}: {
+  point: GridPointResult;
+  targetLabel?: string;
+}) {
+  const decisionColor =
+    point.decision_result === 'SUCCESS'
+      ? 'border-green-300 bg-green-50'
+      : point.decision_result === 'PARTIAL'
+        ? 'border-amber-300 bg-amber-50'
+        : 'border-red-300 bg-red-50';
+
+  const decisionTextColor =
+    point.decision_result === 'SUCCESS'
+      ? 'text-green-700'
+      : point.decision_result === 'PARTIAL'
+        ? 'text-amber-700'
+        : 'text-red-700';
+
+  return (
+    <div className={`border-2 rounded-lg p-3 space-y-1.5 ${decisionColor}`}>
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-slate-700">
+          At Target {targetLabel ? `(${targetLabel})` : ''}
+        </span>
+        <span className={`text-sm font-bold ${decisionTextColor}`}>
+          {point.decision_result}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-[11px]">
+        <span className="text-slate-500">System RSS</span>
+        <span className="font-medium">{point.system_rss_dbm?.toFixed(1) ?? 'N/A'} dBm</span>
+        <span className="text-slate-500">Serving RSS</span>
+        <span className="font-medium">{point.serving_cell_rss_dbm.toFixed(1)} dBm</span>
+        <span className="text-slate-500">Margin</span>
+        <span className={`font-bold ${(point.margin_db ?? 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+          {(point.margin_db ?? 0) >= 0 ? '+' : ''}{point.margin_db?.toFixed(1) ?? '0'} dB
+        </span>
+        <span className="text-slate-500">Serving Cell</span>
+        <span className="truncate">{point.serving_cell_id || 'N/A'}</span>
       </div>
     </div>
   );
