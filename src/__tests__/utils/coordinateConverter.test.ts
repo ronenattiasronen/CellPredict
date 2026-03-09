@@ -5,8 +5,6 @@ import { formatCoordinate, parseCoordinate } from '../../utils/coordinateConvert
 const TEL_AVIV_LAT = 32.074508;
 const TEL_AVIV_LNG = 34.792242;
 
-// Coordinate precision: ~0.00001 deg ~ 1 meter
-const COORD_TOLERANCE = 0.00001;
 // Looser tolerance for format round-trips through UTM/MGRS (grid-based)
 const UTM_TOLERANCE = 0.0001;
 

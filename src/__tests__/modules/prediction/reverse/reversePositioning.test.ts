@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   calculateReversePositioning,
   reversePositioningSweep,
+  reversePositioningSweepAsync,
 } from '../../../../modules/prediction/reverse/reversePositioning.js';
 import type { SystemProfile } from '../../../../models/types.js';
 
@@ -82,6 +83,53 @@ describe('reversePositioning', () => {
       );
       expect(results).toHaveLength(3);
       expect(results[0].system_rss_dbm).toBeDefined();
+    });
+  });
+
+  describe('reversePositioningSweepAsync', () => {
+    const grid = [
+      { lat: 32.074, lng: 34.780 },
+      { lat: 32.075, lng: 34.780 },
+      { lat: 32.076, lng: 34.780 },
+      { lat: 32.077, lng: 34.780 },
+      { lat: 32.078, lng: 34.780 },
+    ];
+    const target = { lat: 32.076, lng: 34.782 };
+
+    it('produces same results as sync sweep', async () => {
+      const syncResults = reversePositioningSweep(grid, target, system, params);
+      const asyncResults = await reversePositioningSweepAsync(grid, target, system, params);
+
+      expect(asyncResults).toHaveLength(syncResults.length);
+      for (let i = 0; i < syncResults.length; i++) {
+        expect(asyncResults[i].system_rss_dbm).toBe(syncResults[i].system_rss_dbm);
+        expect(asyncResults[i].lat).toBe(syncResults[i].lat);
+        expect(asyncResults[i].lng).toBe(syncResults[i].lng);
+        expect(asyncResults[i].confidence).toBe(syncResults[i].confidence);
+      }
+    });
+
+    it('reports monotonically increasing progress ending at 100', async () => {
+      const progressValues: number[] = [];
+      await reversePositioningSweepAsync(
+        grid, target, system, params,
+        undefined,
+        (percent) => progressValues.push(percent),
+        2, // small chunk size to get multiple progress reports
+      );
+
+      expect(progressValues.length).toBeGreaterThan(0);
+      // Last value should be 100
+      expect(progressValues[progressValues.length - 1]).toBe(100);
+      // Values should be monotonically increasing
+      for (let i = 1; i < progressValues.length; i++) {
+        expect(progressValues[i]).toBeGreaterThanOrEqual(progressValues[i - 1]);
+      }
+    });
+
+    it('handles empty grid', async () => {
+      const results = await reversePositioningSweepAsync([], target, system, params);
+      expect(results).toHaveLength(0);
     });
   });
 });

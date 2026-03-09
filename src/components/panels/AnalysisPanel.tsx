@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useCellStore } from '../../stores/cellStore.js';
 import { useSystemStore } from '../../stores/systemStore.js';
 import { useShallow } from 'zustand/react/shallow';
@@ -7,14 +7,14 @@ import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { generateGrid, generateExpandedGrid } from '../../modules/grid/gridGenerator.js';
 import { estimateMaxRange } from '../../modules/propagation/rangeEstimator.js';
 import { generateBestServerMap } from '../../modules/prediction/serving-cell/bestServerMap.js';
-import { reversePositioningSweep } from '../../modules/prediction/reverse/reversePositioning.js';
+import { reversePositioningSweepAsync } from '../../modules/prediction/reverse/reversePositioning.js';
 import { runComparisonAtPoint, runComparisonFromModule1 } from '../../modules/prediction/comparison/comparisonEngine.js';
 import type { Technology, GeoPolygon, Building, ComparisonConfig } from '../../models/types.js';
 import * as turf from '@turf/turf';
 import { computeStatistics } from '../../modules/prediction/comparison/statisticsEngine.js';
 import { Tooltip } from '../ui/Tooltip.js';
 import { useBuildingStore } from '../../stores/buildingStore.js';
-import { getBuildingsInBounds } from '../../services/buildingDbService.js';
+import { getBuildingsInBounds, getCachedTileCount } from '../../services/buildingDbService.js';
 import { CoordinateEditor } from './CoordinateEditor.js';
 
 export function AnalysisPanel() {
@@ -30,6 +30,7 @@ export function AnalysisPanel() {
     activeTargetId,
     deploymentPoint,
     isComputing,
+    computeProgress,
     setIsComputing,
     setComputeProgress,
   } = useMapInteractionStore();
@@ -42,6 +43,24 @@ export function AnalysisPanel() {
   const [showTargetCoordEditor, setShowTargetCoordEditor] = useState(false);
   const [showDeployCoordEditor, setShowDeployCoordEditor] = useState(false);
   const [dbBuildingCount, setDbBuildingCount] = useState<number | null>(null);
+
+  // Proactive check: on mount, query IndexedDB to see if building tiles exist
+  useEffect(() => {
+    getCachedTileCount()
+      .then((tileCount) => {
+        if (tileCount > 0) {
+          // Tiles exist — set a placeholder so the status shows "checking..."
+          // The exact count will be set when a module actually runs
+          setDbBuildingCount(-1); // -1 = "tiles exist, count pending"
+        } else {
+          setDbBuildingCount(0);
+        }
+      })
+      .catch(() => {
+        // IndexedDB not available or store doesn't exist yet
+        setDbBuildingCount(0);
+      });
+  }, []);
 
   const params = {
     environmentType,
@@ -57,6 +76,7 @@ export function AnalysisPanel() {
   }): Promise<Building[]> => {
     try {
       const dbBuildings = await getBuildingsInBounds(bounds);
+      setDbBuildingCount(dbBuildings.length); // Always update count (even if 0)
       if (dbBuildings.length === 0 && sessionBuildings.length === 0) return [];
 
       // Merge: session buildings take priority (may have user edits)
@@ -65,10 +85,9 @@ export function AnalysisPanel() {
       for (const b of dbBuildings) {
         if (!sessionIds.has(b.id)) merged.push(b);
       }
-      setDbBuildingCount(dbBuildings.length);
       return merged;
-    } catch {
-      // IndexedDB might not have the building_tiles store yet
+    } catch (err) {
+      console.warn('[AnalysisPanel] Failed to load buildings from DB:', err);
       return sessionBuildings.length > 0 ? sessionBuildings : [];
     }
   }, [sessionBuildings]);
@@ -124,7 +143,7 @@ export function AnalysisPanel() {
           antenna_height_m: selectedSystem.antenna_height_m,
         });
         const grid = generateExpandedGrid(polygon, gridResolutionM, bufferKm);
-        setComputeProgress(10);
+        setComputeProgress(5);
 
         // Calculate expanded bounds for building query
         const turfPoly = turf.polygon(polygon.coordinates);
@@ -136,14 +155,19 @@ export function AnalysisPanel() {
           east: bbox[2] + bufferKm / (111 * Math.cos(bbox[3] * Math.PI / 180)),
         };
         const buildings = await getAllBuildingsForBounds(expandedBounds);
-        setComputeProgress(20);
+        setComputeProgress(10);
 
-        const results = reversePositioningSweep(
+        // Async chunked sweep — yields between chunks so the UI stays responsive
+        const results = await reversePositioningSweepAsync(
           grid,
           targetPoint,
           selectedSystem,
           params,
           buildings.length > 0 ? buildings : undefined,
+          (sweepPercent) => {
+            // Map sweep progress (0-100) into overall progress (10-100)
+            setComputeProgress(10 + Math.round(sweepPercent * 0.9));
+          },
         );
         useMapInteractionStore.getState().addLayer({
           name: `Reverse (${activeTargetLabel})`,
@@ -311,9 +335,13 @@ export function AnalysisPanel() {
           detail={
             dbBuildingCount !== null && dbBuildingCount > 0
               ? `${sessionBuildings.length} session + ${dbBuildingCount} from DB`
-              : sessionBuildings.length > 0
-                ? `${sessionBuildings.length} loaded (used in analysis)`
-                : 'None (auto-loaded from DB if available)'
+              : dbBuildingCount === -1
+                ? `${sessionBuildings.length} session + DB tiles found (run analysis to count)`
+                : dbBuildingCount === 0 && sessionBuildings.length === 0
+                  ? 'None (import via Buildings tab)'
+                  : sessionBuildings.length > 0
+                    ? `${sessionBuildings.length} loaded (used in analysis)`
+                    : 'Checking DB...'
           }
         />
       </div>
@@ -341,8 +369,17 @@ export function AnalysisPanel() {
       )}
 
       {isComputing && (
-        <div className="bg-blue-50 rounded p-2 text-xs text-blue-600 text-center">
-          Computing...
+        <div className="bg-blue-50 rounded p-2 text-xs text-blue-600">
+          <div className="flex items-center justify-between mb-1">
+            <span>Computing...</span>
+            <span className="font-medium">{computeProgress}%</span>
+          </div>
+          <div className="w-full bg-blue-200 rounded-full h-1.5">
+            <div
+              className="bg-blue-600 h-1.5 rounded-full transition-all duration-200"
+              style={{ width: `${computeProgress}%` }}
+            />
+          </div>
         </div>
       )}
 

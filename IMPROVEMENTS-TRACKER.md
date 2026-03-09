@@ -1,7 +1,7 @@
 # CellPredict — Improvements Tracker
 
 ## Overview
-Nineteen improvements + bug fixes implemented across six sessions. All 294 tests pass, typecheck clean, build succeeds.
+Twenty-three improvements + bug fixes implemented across eight sessions. All 314 tests pass, typecheck clean, build succeeds.
 
 ---
 
@@ -724,3 +724,198 @@ Coordinates only editable by map click/drag. No text input or coordinate system 
 - [x] `npm run typecheck` — zero errors
 - [x] `npm run test` — 294 tests pass (223 existing + 71 new)
 - [x] `npm run build` — production build succeeds (939 KB)
+
+---
+
+# Session 7 — Fix: Persistent Buildings Not Affecting Analysis
+
+---
+
+## Bug Fix 13: Tile Key Mismatch — DB Buildings Ignored in Analysis
+**Status**: COMPLETE
+
+### Problem
+After importing 1.3M buildings via the Israel import, Module 2 (Reverse Analysis) heatmap showed perfect concentric circles with **no building effects** — as if no buildings existed. The persistent building database was loaded but never used in calculations.
+
+### Root Cause: Tile Key Grid Misalignment
+The Israel building importer and the spatial query service used **two different tile grids** offset by 0.05 degrees:
+
+- **Import** (`israelBuildingImporter.ts`): Started at `ISRAEL_BOUNDS.south = 29.45`, generating tile keys: `"29.45_34.20"`, `"29.55_34.20"`, ..., `"32.05_34.70"`, ...
+- **Query** (`buildingDbService.ts`): Used `Math.floor(value / 0.1) * 0.1` alignment, generating keys: `"29.40_34.20"`, `"29.50_34.20"`, ..., `"32.00_34.70"`, ...
+
+The keys **never matched** — e.g., query requested `"32.00_34.70"` but the stored tile was `"32.05_34.70"`. `getBuildingsInBounds()` returned 0 buildings, so all modules received `undefined` for buildings.
+
+### Secondary Bug: IEEE 754 Floating-Point Division
+`alignToTileGrid()` used `Math.floor(value / 0.1) * 0.1` — but `0.1` is not exactly representable in IEEE 754 binary64. For example, `29.4 / 0.1 = 293.9999...` → `Math.floor` = 293 → result 29.3 instead of 29.4. Even correctly-aligned values produced wrong tile keys.
+
+### Fix (4 parts)
+
+**1. Aligned Israel bounds** — `israelBuildingImporter.ts`:
+- Changed `ISRAEL_BOUNDS` from `south: 29.45, north: 33.35` to `south: 29.40, north: 33.40` (0.1°-aligned boundaries)
+- Rewrote `generateIsraelTileKeys()` to call `getTileKeysForBounds(ISRAEL_BOUNDS)` instead of its own independent loop — ensures identical key generation
+
+**2. Fixed floating-point arithmetic** — `buildingDbService.ts`:
+- Changed `alignToTileGrid()` from `Math.floor(value / 0.1) * 0.1` to `Math.floor(value * 10) / 10` — multiplying by 10 (exact integer) avoids the imprecise division by 0.1
+- Used `Math.round((lat + 0.1) * 10) / 10` in the for-loop to prevent error accumulation
+
+**3. Automatic tile migration** — `buildingDbService.ts`:
+- New `migrateUnalignedTiles()` function re-keys existing tiles with non-aligned keys to the correct aligned grid
+- Processes one tile at a time (memory-safe — never loads all 1.3M buildings at once)
+- For each building, computes centroid → aligned tile key → merges into correct tile
+- Deduplicates by building ID when merging
+- Auto-triggered on first `getBuildingsInBounds()` call (one-time, then cached flag)
+
+**4. Storage API extension** — `storageService.ts`:
+- Added `remove(tileKey)` and `getAllKeys()` to `buildingTileStorage` for migration support
+
+### Files Modified
+- `src/services/buildingDbService.ts` — new `alignToTileGrid()`, FP-safe `getTileKeysForBounds()`, `migrateUnalignedTiles()`, auto-migrate wrapper
+- `src/services/israelBuildingImporter.ts` — aligned bounds, uses `getTileKeysForBounds()`
+- `src/services/storageService.ts` — `remove` + `getAllKeys` on buildingTileStorage
+- `src/__tests__/services/buildingDbService.test.ts` — 18 tests (was 12): alignToTileGrid, FP stability, import-query key alignment
+- `src/__tests__/services/israelBuildingImporter.test.ts` — 9 tests (was 7): aligned bounds, key alignment, import-query key match
+
+---
+
+## Session 7 — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 302 tests pass (294 existing, 8 new/updated)
+- [x] `npm run build` — production build succeeds (940 KB)
+
+---
+
+## Improvement 21: Building Loss Performance Optimization (Bbox Pre-Filter + Async Sweep)
+**Status**: COMPLETE
+**Session**: 7b
+
+### Problem
+With 9,342 buildings loaded from the persistent IndexedDB, Module 2 (Reverse Analysis) caused the browser to become unresponsive ("Page Unresponsive" dialog). The computation ran 14.9 million ray-polygon intersection tests synchronously on the main thread (1,600 grid points x 9,342 buildings = 14.9M `turf.lineIntersect()` calls), blocking the UI for 30-75 seconds.
+
+### Solution
+
+**Part A: Bounding-Box Spatial Pre-Filter (~100x fewer intersection tests)**
+- For each ray (tx→rx), compute its axis-aligned bounding box
+- Only test buildings whose bbox overlaps the ray's bbox
+- Most buildings (95%+) are far from any given ray and get skipped via pure arithmetic
+- Before: 9,342 `turf.lineIntersect()` calls per grid point
+- After: ~10-50 `turf.lineIntersect()` calls per grid point
+- Total: 14.9M → ~50K-150K tests → ~1-2 seconds
+
+**Part B: Async Chunked Execution (responsive UI)**
+- New `reversePositioningSweepAsync()` function processes grid points in batches of 100
+- Yields between batches with `setTimeout(resolve, 0)` so the browser stays responsive
+- `onProgress` callback reports percentage for progress bar display
+
+**Part C: Progress Bar UI**
+- Replaced "Computing..." text with an animated progress bar showing percentage
+- Progress mapping: 0-5% grid generation, 5-10% building fetch, 10-100% computation
+
+### Implementation Details
+
+**1. Bbox pre-filter** — `buildingLoss.ts`:
+- New types/helpers: `BuildingBBox`, `computeBuildingBBox()`, `bboxOverlap()`
+- New export: `precomputeBuildingBBoxes(buildings)` → `Map<string, BuildingBBox>`
+- `calculateBuildingLoss()` accepts optional `buildingBBoxes` parameter
+- Before each `turf.lineIntersect()`, checks bbox overlap — skips if no overlap
+- Ray bbox padded by 0.0002° (~22m) to account for building widths near ray edge
+- Backward compatible (parameter is optional)
+
+**2. Bbox threading** — all module functions:
+- `reversePositioning.ts`: Pre-computes bboxes once in `reversePositioningSweep()`, passes down
+- `servingCellFinder.ts`: `findServingCell()` accepts optional `buildingBBoxes`, passes to `calculateBuildingLoss()`
+- `bestServerMap.ts`: Pre-computes bboxes once in `generateBestServerMap()`, passes to `findServingCell()`
+- `comparisonEngine.ts`: Pre-computes bboxes once in `runComparisonFromModule1()`, passes through
+
+**3. Async chunked sweep** — `reversePositioning.ts`:
+- New `reversePositioningSweepAsync()` with chunked execution
+- Shared `processReverseGridPoint()` helper ensures sync and async produce identical results
+- Original sync function unchanged (existing tests use it)
+
+**4. Progress bar** — `AnalysisPanel.tsx`:
+- Module 2 uses `reversePositioningSweepAsync()` with progress callback
+- Progress bar shows percentage with animated fill transition
+- All three modules benefit from bbox pre-computation
+
+### Files Modified
+- `src/modules/propagation/buildingLoss.ts` — bbox pre-filter + `precomputeBuildingBBoxes()` (added in prior step)
+- `src/modules/prediction/reverse/reversePositioning.ts` — async chunked sweep + bbox threading
+- `src/modules/prediction/serving-cell/servingCellFinder.ts` — accept optional bboxes
+- `src/modules/prediction/serving-cell/bestServerMap.ts` — pre-compute + pass bboxes
+- `src/modules/prediction/comparison/comparisonEngine.ts` — pre-compute + pass bboxes
+- `src/components/panels/AnalysisPanel.tsx` — async sweep + progress bar UI
+
+### Tests Added
+- `src/__tests__/modules/propagation/buildingLoss.test.ts` — 9 new tests: bbox helpers, pre-filter effectiveness, result equivalence with/without bboxes
+- `src/__tests__/modules/prediction/reverse/reversePositioning.test.ts` — 3 new tests: async sweep equivalence, progress callback, empty grid
+
+---
+
+## Session 7b — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 314 tests pass (302 existing, 12 new)
+- [x] `npm run build` — production build succeeds (941 KB)
+
+---
+
+## Improvement 22: Fix Buildings Not Loading from IndexedDB + Dev Server Port Stability
+**Status**: COMPLETE
+**Session**: 8
+
+### Problem
+After Session 7b's performance optimization, Module 1 and Module 2 no longer took buildings from the persistent IndexedDB into account. Analysis results showed clean concentric circles with no building shadowing. The AnalysisPanel displayed "Buildings: None (auto-loaded from DB if available)" even after running modules.
+
+### Root Cause
+The Vite dev server silently switched from port 5173 to port 5176 when 5173 was occupied by other processes. IndexedDB is scoped per-origin (protocol + hostname + port), so `http://localhost:5176` has a fresh, empty database — the 9,342 Israel buildings imported in previous sessions are stored in `http://localhost:5173`'s IndexedDB. The analysis code was correct; the buildings weren't accessible at the new origin.
+
+A secondary issue was a display bug: when no buildings were found, `dbBuildingCount` stayed as `null` (never set), so the status showed a misleading "None (auto-loaded from DB if available)" instead of clearly indicating "0 from DB".
+
+### Fixes Applied
+
+**1. Pin dev server port** — `vite.config.ts`:
+- Added `server.port: 5173`, `server.strictPort: true`, `server.host: true`
+- Vite now **fails loudly** if port 5173 is occupied instead of silently switching ports
+- This protects IndexedDB data from being stranded at an unreachable origin
+
+**2. Proactive DB building count check** — `AnalysisPanel.tsx`:
+- Added `useEffect` on mount that calls `getCachedTileCount()` from `buildingDbService.ts`
+- If tiles exist, status shows "DB tiles found (run analysis to count)"
+- If no tiles, status shows "None (import via Buildings tab)"
+- User gets immediate feedback about DB status before running any module
+
+**3. Fixed `dbBuildingCount` display bug** — `AnalysisPanel.tsx`:
+- Moved `setDbBuildingCount(dbBuildings.length)` before the early return
+- Now always updates the count (even when 0), so the status is always accurate
+
+**4. Added error logging** — `AnalysisPanel.tsx`:
+- Changed silent `catch {}` to `catch (err) { console.warn(...) }`
+- DB failures are now visible in the browser console for debugging
+
+### Files Modified
+- `vite.config.ts` — Pin port 5173 + strictPort
+- `src/components/panels/AnalysisPanel.tsx` — Proactive DB check, display bug fix, error logging
+
+---
+
+## Improvement 23: Show System Name in Module 2 Results (cosmetic)
+**Status**: COMPLETE
+**Session**: 8b
+
+### Problem
+When viewing Module 2 (Reverse) results and clicking a grid point, the "Serving Cell" field showed "N/A". This was confusing because Module 2 evaluates a specific system's coverage — there is no serving cell concept.
+
+### Fix
+In `ResultsPanel.tsx`, the `PointDetail` component now receives the `moduleType` and `systemName`. For Module 2 results:
+- The label changes from "Serving Cell" to "System"
+- The value shows the system name (e.g. "Portable Unit") instead of "N/A"
+
+Module 1 and Module 3 results are unchanged.
+
+### Files Modified
+- `src/components/panels/ResultsPanel.tsx` — Import `useSystemStore`, pass moduleType + systemName to `PointDetail`, conditionally display system name for Module 2
+
+---
+
+## Session 8b — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 314 tests pass
+- [x] `npm run build` — production build succeeds (941 KB)

@@ -17,6 +17,7 @@ import type {
 import { findServingCell } from '../serving-cell/servingCellFinder.js';
 import { calculateReversePositioning } from '../reverse/reversePositioning.js';
 import { applyDecisionRule } from './decisionRules.js';
+import { precomputeBuildingBBoxes } from '../../propagation/buildingLoss.js';
 
 export interface ComparisonParams {
   environmentType: EnvironmentType;
@@ -147,6 +148,11 @@ export function runComparisonFromModule1(
   params: ComparisonParams,
   buildings?: Building[],
 ): GridPointResult[] {
+  // Pre-compute building bounding boxes once for the entire comparison
+  const bboxes = buildings && buildings.length > 0
+    ? precomputeBuildingBBoxes(buildings)
+    : undefined;
+
   const results: GridPointResult[] = [];
 
   for (const m1Result of module1Results) {
@@ -166,6 +172,7 @@ export function runComparisonFromModule1(
         hm_m: params.hm_m,
       },
       buildings,
+      bboxes,
     );
 
     // Build cell RSS values from Module 1 data (sorted strongest first)

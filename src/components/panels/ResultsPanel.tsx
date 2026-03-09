@@ -1,5 +1,6 @@
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { useCellStore } from '../../stores/cellStore.js';
+import { useSystemStore } from '../../stores/systemStore.js';
 import { exportResultsCSV, downloadFile } from '../../services/exportService.js';
 import { generateKML, downloadKML } from '../../services/kmlExporter.js';
 import { Tooltip } from '../ui/Tooltip.js';
@@ -12,6 +13,7 @@ export function ResultsPanel() {
   const layers = useMapInteractionStore((s) => s.layers);
   const activeLayerId = useMapInteractionStore((s) => s.activeLayerId);
   const activeLayer = layers.find((l) => l.id === activeLayerId);
+  const selectedSystem = useSystemStore((s) => s.selectedSystem());
 
   if (results.length === 0) {
     return (
@@ -41,8 +43,16 @@ export function ResultsPanel() {
       {stats && <StatisticsSummary stats={stats} />}
 
       {/* Selected point detail (generic — for clicking grid points) */}
-      {selectedPoint && activeLayer?.moduleType !== 'module3' && <PointDetail point={selectedPoint} />}
-      {selectedPoint && activeLayer?.moduleType === 'module3' && !selectedPoint.decision_result && <PointDetail point={selectedPoint} />}
+      {selectedPoint && activeLayer?.moduleType !== 'module3' && (
+        <PointDetail
+          point={selectedPoint}
+          moduleType={activeLayer?.moduleType}
+          systemName={selectedSystem?.name}
+        />
+      )}
+      {selectedPoint && activeLayer?.moduleType === 'module3' && !selectedPoint.decision_result && (
+        <PointDetail point={selectedPoint} />
+      )}
 
       {/* Quick stats from results */}
       {!stats && <QuickStats results={results} moduleType={activeLayer?.moduleType} />}
@@ -279,15 +289,25 @@ function TargetResultHighlight({
   );
 }
 
-function PointDetail({ point }: { point: GridPointResult }) {
+function PointDetail({
+  point,
+  moduleType,
+  systemName,
+}: {
+  point: GridPointResult;
+  moduleType?: AnalysisModuleType;
+  systemName?: string;
+}) {
+  const isModule2 = moduleType === 'module2';
+
   return (
     <div className="border border-slate-200 rounded p-2 space-y-1 text-xs">
       <div className="font-medium text-slate-600">Selected Point</div>
       <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px]">
         <span className="text-slate-400">Location</span>
         <span>{point.lat.toFixed(5)}, {point.lng.toFixed(5)}</span>
-        <span className="text-slate-400">Serving Cell</span>
-        <span>{point.serving_cell_id || 'N/A'}</span>
+        <span className="text-slate-400">{isModule2 ? 'System' : 'Serving Cell'}</span>
+        <span>{isModule2 ? (systemName ?? 'N/A') : (point.serving_cell_id || 'N/A')}</span>
         <span className="text-slate-400">Serving RSS</span>
         <span>{point.serving_cell_rss_dbm.toFixed(1)} dBm</span>
         {point.system_rss_dbm !== undefined && (

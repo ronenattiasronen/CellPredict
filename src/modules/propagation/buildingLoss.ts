@@ -6,6 +6,10 @@
 //
 // Uses Turf.js for ray-polygon intersection and simplified
 // knife-edge diffraction model (ITU-R P.526) for loss estimation.
+//
+// Performance: Uses bounding-box spatial pre-filter to skip buildings
+// far from the ray path. Pre-compute bboxes once per analysis run
+// via precomputeBuildingBBoxes() for best performance.
 
 import type {
   GeoPoint,
@@ -35,6 +39,63 @@ const MAX_TOTAL_BUILDING_LOSS_DB = 60;
 // Speed of light (m/s) for wavelength calculation
 const C_LIGHT = 3e8;
 
+// Bounding-box padding in degrees (~22m) to account for building widths near ray edge
+const RAY_BBOX_PADDING = 0.0002;
+
+// --- Bounding-Box Types & Helpers (spatial pre-filtering) ---
+
+/** Axis-aligned bounding box for a building polygon */
+export interface BuildingBBox {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+}
+
+/** Compute the axis-aligned bounding box for a building polygon. */
+export function computeBuildingBBox(polygon: number[][]): BuildingBBox {
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  for (const [lng, lat] of polygon) {
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+  }
+  return { minLat, maxLat, minLng, maxLng };
+}
+
+/** Check if two axis-aligned bounding boxes overlap. */
+export function bboxOverlap(a: BuildingBBox, b: BuildingBBox): boolean {
+  return (
+    a.minLat <= b.maxLat &&
+    a.maxLat >= b.minLat &&
+    a.minLng <= b.maxLng &&
+    a.maxLng >= b.minLng
+  );
+}
+
+/**
+ * Pre-compute bounding boxes for an array of buildings.
+ * Call once before a grid sweep; pass the result to calculateBuildingLoss()
+ * for each grid point to avoid recomputing bboxes per-point.
+ */
+export function precomputeBuildingBBoxes(
+  buildings: Building[],
+): Map<string, BuildingBBox> {
+  const map = new Map<string, BuildingBBox>();
+  for (const b of buildings) {
+    if (b.polygon.length >= 4) {
+      map.set(b.id, computeBuildingBBox(b.polygon));
+    }
+  }
+  return map;
+}
+
+// --- Core Calculation Helpers ---
+
 /**
  * Calculate the line-of-sight height at a given distance along the tx→rx path.
  * Assumes flat earth (valid for distances < ~50km).
@@ -57,10 +118,12 @@ function polygonCenter(coords: number[][]): GeoPoint {
   let latSum = 0;
   let lngSum = 0;
   // Exclude last point if it closes the ring
-  const n = coords.length > 0 && coords[0][0] === coords[coords.length - 1][0]
-    && coords[0][1] === coords[coords.length - 1][1]
-    ? coords.length - 1
-    : coords.length;
+  const n =
+    coords.length > 0 &&
+    coords[0][0] === coords[coords.length - 1][0] &&
+    coords[0][1] === coords[coords.length - 1][1]
+      ? coords.length - 1
+      : coords.length;
 
   for (let i = 0; i < n; i++) {
     lngSum += coords[i][0];
@@ -82,16 +145,19 @@ function fresnelRadius(
   const wavelength = C_LIGHT / (frequency_mhz * 1e6);
   const totalDist = d1_m + d2_m;
   if (totalDist <= 0) return 0;
-  return Math.sqrt(wavelength * d1_m * d2_m / totalDist);
+  return Math.sqrt((wavelength * d1_m * d2_m) / totalDist);
 }
+
+// --- Main Function ---
 
 /**
  * Calculate building obstruction loss along a line-of-sight path.
  *
  * For each building intersecting the tx→rx ray:
- * 1. Checks if building height exceeds LoS clearance height
- * 2. Applies material-based attenuation
- * 3. Adds extra loss for height excess above Fresnel zone
+ * 1. Spatial pre-filter: skip buildings whose bbox doesn't overlap the ray's bbox
+ * 2. Checks if building height exceeds LoS clearance height
+ * 3. Applies material-based attenuation
+ * 4. Adds extra loss for height excess above Fresnel zone
  *
  * @param txPoint - Transmitter location
  * @param txHeight_m - Transmitter antenna height (meters AGL)
@@ -99,6 +165,7 @@ function fresnelRadius(
  * @param rxHeight_m - Receiver antenna height (meters AGL)
  * @param buildings - Array of buildings to check
  * @param frequency_mhz - Operating frequency (for Fresnel zone calculation)
+ * @param buildingBBoxes - Optional pre-computed bounding boxes (from precomputeBuildingBBoxes)
  * @returns BuildingLossResult with total loss and per-building breakdown
  */
 export function calculateBuildingLoss(
@@ -108,6 +175,7 @@ export function calculateBuildingLoss(
   rxHeight_m: number,
   buildings: Building[],
   frequency_mhz: number = 900,
+  buildingBBoxes?: Map<string, BuildingBBox>,
 ): BuildingLossResult {
   if (buildings.length === 0) {
     return { totalLoss_db: 0, buildingsIntersected: 0, isLoS: true, details: [] };
@@ -125,6 +193,14 @@ export function calculateBuildingLoss(
     { units: 'meters' },
   );
 
+  // Compute ray bounding box for spatial pre-filter
+  const rayBBox: BuildingBBox = {
+    minLat: Math.min(txPoint.lat, rxPoint.lat) - RAY_BBOX_PADDING,
+    maxLat: Math.max(txPoint.lat, rxPoint.lat) + RAY_BBOX_PADDING,
+    minLng: Math.min(txPoint.lng, rxPoint.lng) - RAY_BBOX_PADDING,
+    maxLng: Math.max(txPoint.lng, rxPoint.lng) + RAY_BBOX_PADDING,
+  };
+
   const details: BuildingLossResult['details'] = [];
   let accumulatedLoss = 0;
 
@@ -134,6 +210,11 @@ export function calculateBuildingLoss(
 
     // Ensure polygon ring is valid (at least 4 points for closed ring)
     if (building.polygon.length < 4) continue;
+
+    // Spatial pre-filter: skip buildings whose bbox doesn't overlap the ray's bbox
+    const bldBBox =
+      buildingBBoxes?.get(building.id) ?? computeBuildingBBox(building.polygon);
+    if (!bboxOverlap(rayBBox, bldBBox)) continue;
 
     let buildingPoly: ReturnType<typeof turf.polygon>;
     try {
@@ -156,11 +237,20 @@ export function calculateBuildingLoss(
     );
 
     // LoS height at building location
-    const losHeight = losHeightAtDistance(txHeight_m, rxHeight_m, totalDist_m, distToBuilding_m);
+    const losHeight = losHeightAtDistance(
+      txHeight_m,
+      rxHeight_m,
+      totalDist_m,
+      distToBuilding_m,
+    );
 
     // Fresnel zone radius at building location
     const d2_m = Math.max(totalDist_m - distToBuilding_m, 1);
-    const fresnel1 = fresnelRadius(frequency_mhz, Math.max(distToBuilding_m, 1), d2_m);
+    const fresnel1 = fresnelRadius(
+      frequency_mhz,
+      Math.max(distToBuilding_m, 1),
+      d2_m,
+    );
 
     // Clearance required: LoS height + first Fresnel zone radius
     const clearanceRequired = losHeight - fresnel1;

@@ -12,17 +12,16 @@ import {
   type ImportMetadata,
 } from './storageService.js';
 import { fetchBuildingsFromOSM } from './osmBuildingService.js';
-import { formatTileKey } from './buildingDbService.js';
+import { getTileKeysForBounds, TILE_SIZE } from './buildingDbService.js';
 
-// Israel approximate bounding box
+// Israel approximate bounding box — aligned to 0.1° grid boundaries
 const ISRAEL_BOUNDS = {
-  south: 29.45,
-  north: 33.35,
+  south: 29.40,
+  north: 33.40,
   west: 34.20,
   east: 35.90,
 };
 
-const TILE_SIZE = 0.1; // degrees
 const RATE_LIMIT_MS = 2500; // 2.5 seconds between requests (conservative for Overpass)
 const IMPORT_KEY = 'israel_import';
 
@@ -37,23 +36,9 @@ export interface ImportProgress {
 
 export type ProgressCallback = (progress: ImportProgress) => void;
 
-/** Generate all tile keys for Israel */
+/** Generate all tile keys for Israel using the canonical aligned tile grid */
 export function generateIsraelTileKeys(): string[] {
-  const keys: string[] = [];
-  for (
-    let lat = ISRAEL_BOUNDS.south;
-    lat < ISRAEL_BOUNDS.north;
-    lat = Math.round((lat + TILE_SIZE) * 100) / 100
-  ) {
-    for (
-      let lng = ISRAEL_BOUNDS.west;
-      lng < ISRAEL_BOUNDS.east;
-      lng = Math.round((lng + TILE_SIZE) * 100) / 100
-    ) {
-      keys.push(formatTileKey(lat, lng));
-    }
-  }
-  return keys;
+  return getTileKeysForBounds(ISRAEL_BOUNDS);
 }
 
 /** Get current import status */
@@ -69,11 +54,15 @@ export async function runIsraelImport(
   const allTileKeys = generateIsraelTileKeys();
 
   // Check which tiles are already cached
-  const existingTiles = await buildingTileStorage.getAll();
-  const existingKeys = new Set(existingTiles.map((t) => t.tileKey));
+  const existingKeys = new Set(await buildingTileStorage.getAllKeys());
   const remainingKeys = allTileKeys.filter((k) => !existingKeys.has(k));
 
-  let totalBuildings = existingTiles.reduce((sum, t) => sum + t.buildings.length, 0);
+  // Count existing buildings
+  let totalBuildings = 0;
+  for (const key of existingKeys) {
+    const tile = await buildingTileStorage.get(key);
+    if (tile) totalBuildings += tile.buildings.length;
+  }
   let completedTiles = existingKeys.size;
   const totalTiles = allTileKeys.length;
 

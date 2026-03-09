@@ -13,7 +13,7 @@ import type {
   Building,
 } from '../../../models/types.js';
 import { calculateRSS } from '../../propagation/rssCalculator.js';
-import { calculateBuildingLoss } from '../../propagation/buildingLoss.js';
+import { calculateBuildingLoss, type BuildingBBox } from '../../propagation/buildingLoss.js';
 import { scoreConfidence } from '../../confidence/confidenceScorer.js';
 import { haversineDistance, bearing } from '../../../utils/geoUtils.js';
 import type { ConfidenceCheck } from '../../../models/types.js';
@@ -29,12 +29,14 @@ export interface ServingCellParams {
  * among all provided cells and their sectors.
  *
  * @param buildings - Optional array of buildings for obstruction loss
+ * @param buildingBBoxes - Optional pre-computed bounding boxes for spatial pre-filtering
  */
 export function findServingCell(
   point: GeoPoint,
   cells: Cell[],
   params: ServingCellParams,
   buildings?: Building[],
+  buildingBBoxes?: Map<string, BuildingBBox>,
 ): GridPointResult {
   const { environmentType, reliabilityPercent, hm_m } = params;
 
@@ -63,6 +65,7 @@ export function findServingCell(
         hm_m,
         buildings,
         cell.frequency_mhz,
+        buildingBBoxes,
       );
       buildingLoss_db = blResult.totalLoss_db;
     }

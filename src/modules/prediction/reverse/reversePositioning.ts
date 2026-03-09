@@ -11,7 +11,11 @@ import type {
   Building,
 } from '../../../models/types.js';
 import { calculateRSS } from '../../propagation/rssCalculator.js';
-import { calculateBuildingLoss } from '../../propagation/buildingLoss.js';
+import {
+  calculateBuildingLoss,
+  precomputeBuildingBBoxes,
+  type BuildingBBox,
+} from '../../propagation/buildingLoss.js';
 import { scoreConfidence } from '../../confidence/confidenceScorer.js';
 import { haversineDistance, bearing } from '../../../utils/geoUtils.js';
 
@@ -23,6 +27,9 @@ export interface ReversePositioningParams {
 
 /**
  * Calculate system RSS at target from a single deployment position.
+ *
+ * @param buildingBBoxes - Optional pre-computed bounding boxes for spatial pre-filtering.
+ *   Pass the result of precomputeBuildingBBoxes() to avoid recomputing per call.
  */
 export function calculateReversePositioning(
   deploymentPoint: GeoPoint,
@@ -30,6 +37,7 @@ export function calculateReversePositioning(
   system: SystemProfile,
   params: ReversePositioningParams,
   buildings?: Building[],
+  buildingBBoxes?: Map<string, BuildingBBox>,
 ): { rss_at_target_dbm: number; confidenceChecks: import('../../../models/types.js').ConfidenceCheck[]; buildingLoss_db: number } {
   const dist = haversineDistance(
     deploymentPoint.lat, deploymentPoint.lng,
@@ -50,6 +58,7 @@ export function calculateReversePositioning(
       params.hm_m,
       buildings,
       system.frequency_mhz,
+      buildingBBoxes,
     );
     buildingLoss_db = blResult.totalLoss_db;
   }
@@ -78,6 +87,43 @@ export function calculateReversePositioning(
 }
 
 /**
+ * Process a single grid point for reverse positioning sweep.
+ * Extracted to share between sync and async sweep functions.
+ */
+function processReverseGridPoint(
+  deploymentPoint: GeoPoint,
+  targetPoint: GeoPoint,
+  system: SystemProfile,
+  params: ReversePositioningParams,
+  buildings: Building[] | undefined,
+  buildingBBoxes: Map<string, BuildingBBox> | undefined,
+): GridPointResult {
+  const result = calculateReversePositioning(
+    deploymentPoint, targetPoint, system, params, buildings, buildingBBoxes,
+  );
+  const summary = scoreConfidence(result.confidenceChecks);
+  const confidenceNotes = result.confidenceChecks.map((c) => c.message);
+
+  if (result.buildingLoss_db > 0) {
+    confidenceNotes.push(
+      `Path obstructed by buildings (${result.buildingLoss_db.toFixed(1)} dB loss)`,
+    );
+  }
+
+  return {
+    lat: deploymentPoint.lat,
+    lng: deploymentPoint.lng,
+    serving_cell_id: '',
+    serving_sector_id: '',
+    serving_cell_rss_dbm: 0,
+    system_rss_dbm: result.rss_at_target_dbm,
+    confidence: summary.overall,
+    confidence_notes: confidenceNotes,
+    neighboring_cells: [],
+  };
+}
+
+/**
  * Sweep a grid of potential deployment positions.
  * For each position, calculate the system's RSS at the target point.
  */
@@ -88,27 +134,66 @@ export function reversePositioningSweep(
   params: ReversePositioningParams,
   buildings?: Building[],
 ): GridPointResult[] {
-  return grid.map((deploymentPoint) => {
-    const result = calculateReversePositioning(deploymentPoint, targetPoint, system, params, buildings);
-    const summary = scoreConfidence(result.confidenceChecks);
-    const confidenceNotes = result.confidenceChecks.map((c) => c.message);
+  // Pre-compute building bounding boxes once for the entire sweep
+  const bboxes = buildings && buildings.length > 0
+    ? precomputeBuildingBBoxes(buildings)
+    : undefined;
 
-    if (result.buildingLoss_db > 0) {
-      confidenceNotes.push(
-        `Path obstructed by buildings (${result.buildingLoss_db.toFixed(1)} dB loss)`,
+  return grid.map((deploymentPoint) =>
+    processReverseGridPoint(deploymentPoint, targetPoint, system, params, buildings, bboxes),
+  );
+}
+
+/**
+ * Async chunked version of reversePositioningSweep.
+ * Processes grid points in batches, yielding between batches so the browser
+ * UI stays responsive. Reports progress via onProgress callback.
+ *
+ * @param grid - Array of candidate deployment positions
+ * @param targetPoint - Target to compute RSS toward
+ * @param system - CSS system profile
+ * @param params - Environment and reliability settings
+ * @param buildings - Optional buildings for obstruction loss
+ * @param onProgress - Callback with progress percentage (0-100)
+ * @param chunkSize - Grid points per chunk (default 100)
+ * @returns Promise resolving to array of GridPointResult
+ */
+export async function reversePositioningSweepAsync(
+  grid: GeoPoint[],
+  targetPoint: GeoPoint,
+  system: SystemProfile,
+  params: ReversePositioningParams,
+  buildings?: Building[],
+  onProgress?: (percent: number) => void,
+  chunkSize: number = 100,
+): Promise<GridPointResult[]> {
+  // Pre-compute building bounding boxes once for the entire sweep
+  const bboxes = buildings && buildings.length > 0
+    ? precomputeBuildingBBoxes(buildings)
+    : undefined;
+
+  const results: GridPointResult[] = [];
+  const total = grid.length;
+
+  for (let i = 0; i < total; i += chunkSize) {
+    const end = Math.min(i + chunkSize, total);
+
+    // Process this chunk synchronously
+    for (let j = i; j < end; j++) {
+      results.push(
+        processReverseGridPoint(grid[j], targetPoint, system, params, buildings, bboxes),
       );
     }
 
-    return {
-      lat: deploymentPoint.lat,
-      lng: deploymentPoint.lng,
-      serving_cell_id: '',
-      serving_sector_id: '',
-      serving_cell_rss_dbm: 0,
-      system_rss_dbm: result.rss_at_target_dbm,
-      confidence: summary.overall,
-      confidence_notes: confidenceNotes,
-      neighboring_cells: [],
-    };
-  });
+    // Report progress
+    const percent = Math.round((end / total) * 100);
+    onProgress?.(percent);
+
+    // Yield to browser event loop between chunks
+    if (end < total) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  return results;
 }

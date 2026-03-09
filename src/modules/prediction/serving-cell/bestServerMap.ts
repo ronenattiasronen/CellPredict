@@ -4,6 +4,7 @@
 
 import type { Cell, GeoPoint, GridPointResult, Building } from '../../../models/types.js';
 import { findServingCell, type ServingCellParams } from './servingCellFinder.js';
+import { precomputeBuildingBBoxes } from '../../propagation/buildingLoss.js';
 
 /**
  * Generate a Best Server Map: for every grid point, determine the serving cell.
@@ -20,5 +21,10 @@ export function generateBestServerMap(
   params: ServingCellParams,
   buildings?: Building[],
 ): GridPointResult[] {
-  return grid.map((point) => findServingCell(point, cells, params, buildings));
+  // Pre-compute building bounding boxes once for the entire grid sweep
+  const bboxes = buildings && buildings.length > 0
+    ? precomputeBuildingBBoxes(buildings)
+    : undefined;
+
+  return grid.map((point) => findServingCell(point, cells, params, buildings, bboxes));
 }

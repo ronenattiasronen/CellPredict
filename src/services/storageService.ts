@@ -148,6 +148,7 @@ export const buildingTileStorage = {
   },
   put: (tile: BuildingTile) => put('building_tiles', tile),
   putAll: (tiles: BuildingTile[]) => putAll('building_tiles', tiles),
+  remove: (tileKey: string) => remove('building_tiles', tileKey),
   clear: () => clearStore('building_tiles'),
   getByKeys: async (keys: string[]): Promise<BuildingTile[]> => {
     const db = await getDB();
@@ -157,6 +158,11 @@ export const buildingTileStorage = {
       if (tile) results.push(tile);
     }
     return results;
+  },
+  getAllKeys: async (): Promise<string[]> => {
+    const db = await getDB();
+    const keys = await db.getAllKeys('building_tiles');
+    return keys as string[];
   },
 };
 
