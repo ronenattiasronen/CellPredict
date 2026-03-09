@@ -11,25 +11,29 @@ import {
   FAILURE_COLOR,
   getColorForValue,
 } from '../../constants/heatmapColors.js';
-import type { GridPointResult, HeatmapProfile, AnalysisLayer } from '../../models/types.js';
+import type { GridPointResult, HeatmapProfile, AnalysisLayer, GeoPolygon } from '../../models/types.js';
 
 /**
  * Canvas-based heatmap layer that renders GridPointResults as colored rectangles.
  * Extends L.GridLayer for efficient tile-based rendering.
+ * Supports optional polygon clipping to confine the heatmap within polygon borders.
  */
 class HeatmapCanvasLayer extends L.GridLayer {
   private results: GridPointResult[] = [];
   private profile: HeatmapProfile = 'detailed';
   private gridResolutionM: number = 50;
+  private clipPolygon: number[][][] | null = null;
 
   setData(
     results: GridPointResult[],
     profile: HeatmapProfile,
     gridResolutionM: number,
+    clipPolygon?: number[][][],
   ) {
     this.results = results;
     this.profile = profile;
     this.gridResolutionM = gridResolutionM;
+    this.clipPolygon = clipPolygon ?? null;
     this.redraw();
   }
 
@@ -70,6 +74,29 @@ class HeatmapCanvasLayer extends L.GridLayer {
     );
 
     if (tileResults.length === 0) return tile;
+
+    // Apply polygon clipping mask before rendering grid cells
+    if (this.clipPolygon) {
+      const ring = this.clipPolygon[0]; // outer ring: array of [lng, lat] pairs
+      if (ring && ring.length > 0) {
+        ctx.beginPath();
+        for (let i = 0; i < ring.length; i++) {
+          const coord = ring[i];
+          const lng = coord[0];
+          const lat = coord[1];
+          const pt = map.project(L.latLng(lat, lng), coords.z);
+          const px = pt.x - nwPoint.x;
+          const py = pt.y - nwPoint.y;
+          if (i === 0) {
+            ctx.moveTo(px, py);
+          } else {
+            ctx.lineTo(px, py);
+          }
+        }
+        ctx.closePath();
+        ctx.clip();
+      }
+    }
 
     const cellSizeDeg = this.gridResolutionM / 111320;
     const centerLat = bounds.getCenter().lat;
@@ -127,6 +154,21 @@ class HeatmapCanvasLayer extends L.GridLayer {
 }
 
 /**
+ * Resolves the clip polygon coordinates for a given layer.
+ * Module 1 and Module 3 layers are clipped to the polygon boundary.
+ * Module 2 layers intentionally extend beyond the polygon (no clipping).
+ */
+function useClipPolygon(layer: AnalysisLayer): number[][][] | undefined {
+  const polygon: GeoPolygon | null = useMapInteractionStore((s) => s.polygon);
+
+  if (layer.moduleType === 'module2') {
+    return undefined;
+  }
+
+  return polygon?.coordinates;
+}
+
+/**
  * Renders a single analysis layer as a canvas heatmap on the map.
  */
 function SingleHeatmapLayer({ layer }: { layer: AnalysisLayer }) {
@@ -134,6 +176,7 @@ function SingleHeatmapLayer({ layer }: { layer: AnalysisLayer }) {
   const layerRef = useRef<HeatmapCanvasLayer | null>(null);
   const profile = useUISettingsStore((s) => s.heatmapProfile);
   const resolution = useUISettingsStore((s) => s.gridResolutionM);
+  const clipPolygon = useClipPolygon(layer);
 
   useEffect(() => {
     const canvasLayer = new HeatmapCanvasLayer({ opacity: 1 });
@@ -148,9 +191,9 @@ function SingleHeatmapLayer({ layer }: { layer: AnalysisLayer }) {
 
   useEffect(() => {
     if (layerRef.current) {
-      layerRef.current.setData(layer.results, profile, resolution);
+      layerRef.current.setData(layer.results, profile, resolution, clipPolygon);
     }
-  }, [layer.results, profile, resolution]);
+  }, [layer.results, profile, resolution, clipPolygon]);
 
   return null;
 }

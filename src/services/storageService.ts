@@ -1,32 +1,60 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { Cell, SystemProfile, PredictionSession, Scenario } from '../models/types.js';
+import type { Cell, SystemProfile, PredictionSession, Scenario, Building } from '../models/types.js';
 
 const DB_NAME = 'cellpredict-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+
+export interface BuildingTile {
+  tileKey: string;  // e.g., "29.50_34.20"
+  buildings: Building[];
+  fetchedAt: number;
+}
+
+export interface ImportMetadata {
+  key: string;
+  totalTiles: number;
+  completedTiles: number;
+  totalBuildings: number;
+  status: 'not_started' | 'in_progress' | 'complete' | 'cancelled';
+  startedAt?: number;
+  completedAt?: number;
+}
 
 export interface CellPredictDB {
   cells: Cell[];
   systems: SystemProfile[];
   sessions: PredictionSession[];
   scenarios: Scenario[];
+  building_tiles: BuildingTile[];
+  import_metadata: ImportMetadata[];
 }
 
 type StoreName = keyof CellPredictDB;
 
 async function getDB(): Promise<IDBPDatabase> {
   return openDB(DB_NAME, DB_VERSION, {
-    upgrade(db) {
-      if (!db.objectStoreNames.contains('cells')) {
-        db.createObjectStore('cells', { keyPath: 'cell_id' });
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        if (!db.objectStoreNames.contains('cells')) {
+          db.createObjectStore('cells', { keyPath: 'cell_id' });
+        }
+        if (!db.objectStoreNames.contains('systems')) {
+          db.createObjectStore('systems', { keyPath: 'system_id' });
+        }
+        if (!db.objectStoreNames.contains('sessions')) {
+          db.createObjectStore('sessions', { keyPath: 'session_id' });
+        }
+        if (!db.objectStoreNames.contains('scenarios')) {
+          db.createObjectStore('scenarios', { keyPath: 'scenario_id' });
+        }
       }
-      if (!db.objectStoreNames.contains('systems')) {
-        db.createObjectStore('systems', { keyPath: 'system_id' });
-      }
-      if (!db.objectStoreNames.contains('sessions')) {
-        db.createObjectStore('sessions', { keyPath: 'session_id' });
-      }
-      if (!db.objectStoreNames.contains('scenarios')) {
-        db.createObjectStore('scenarios', { keyPath: 'scenario_id' });
+      if (oldVersion < 2) {
+        if (!db.objectStoreNames.contains('building_tiles')) {
+          db.createObjectStore('building_tiles', { keyPath: 'tileKey' });
+        }
+        if (!db.objectStoreNames.contains('import_metadata')) {
+          db.createObjectStore('import_metadata', { keyPath: 'key' });
+        }
       }
     },
   });
@@ -112,9 +140,38 @@ export const scenarioStorage = {
   replaceAll: (scenarios: Scenario[]) => replaceAll('scenarios', scenarios),
 };
 
+export const buildingTileStorage = {
+  getAll: () => getAll<BuildingTile>('building_tiles'),
+  get: async (tileKey: string): Promise<BuildingTile | undefined> => {
+    const db = await getDB();
+    return db.get('building_tiles', tileKey) as Promise<BuildingTile | undefined>;
+  },
+  put: (tile: BuildingTile) => put('building_tiles', tile),
+  putAll: (tiles: BuildingTile[]) => putAll('building_tiles', tiles),
+  clear: () => clearStore('building_tiles'),
+  getByKeys: async (keys: string[]): Promise<BuildingTile[]> => {
+    const db = await getDB();
+    const results: BuildingTile[] = [];
+    for (const key of keys) {
+      const tile = await db.get('building_tiles', key) as BuildingTile | undefined;
+      if (tile) results.push(tile);
+    }
+    return results;
+  },
+};
+
+export const importMetadataStorage = {
+  get: async (key: string): Promise<ImportMetadata | undefined> => {
+    const db = await getDB();
+    return db.get('import_metadata', key) as Promise<ImportMetadata | undefined>;
+  },
+  put: (metadata: ImportMetadata) => put('import_metadata', metadata),
+  clear: () => clearStore('import_metadata'),
+};
+
 // --- Full DB operations ---
 
-export async function loadAllData(): Promise<CellPredictDB> {
+export async function loadAllData(): Promise<Pick<CellPredictDB, 'cells' | 'systems' | 'sessions' | 'scenarios'>> {
   const [cells, systems, sessions, scenarios] = await Promise.all([
     cellStorage.getAll(),
     systemStorage.getAll(),

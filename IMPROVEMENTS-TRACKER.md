@@ -1,7 +1,7 @@
 # CellPredict — Improvements Tracker
 
 ## Overview
-Twelve improvements + bug fixes implemented across five sessions. All 223 tests pass, typecheck clean, build succeeds.
+Nineteen improvements + bug fixes implemented across six sessions. All 294 tests pass, typecheck clean, build succeeds.
 
 ---
 
@@ -565,3 +565,162 @@ Module 3 produced physically impossible margins (median: -362.6 dB, P5: -594.8 d
 - [x] `npm run typecheck` — zero errors
 - [x] `npm run test` — 223 tests pass (219 existing + 4 new)
 - [x] `npm run build` — production build succeeds (776 KB)
+
+---
+
+# Session 6 — Seven Improvements
+
+---
+
+## Task 1: Heatmap Polygon Clipping
+**Status**: COMPLETE
+
+### Problem
+Module 1 heatmap colors extended beyond the polygon border — grid cells at boundary rendered beyond the line.
+
+### Fix
+Added canvas clipping path in `HeatmapCanvasLayer.createTile()`. Before drawing grid cells, the polygon coordinates are projected to tile-local pixel coordinates and used as a `ctx.clip()` path. Applied only to Module 1 and Module 3 layers (Module 2 intentionally extends beyond polygon).
+
+### Files Modified
+- `src/components/map/HeatmapLayers.tsx` (clipPolygon field, setData parameter, clip path rendering, useClipPolygon hook)
+
+---
+
+## Task 2: Grid Resolution Down to 5m
+**Status**: COMPLETE
+
+### Problem
+Grid resolution slider minimum was 25m with 25m steps.
+
+### Fix
+Changed to discrete non-linear steps: 5, 10, 15, 20, 25, 50, 75, 100, 150-500 by 50. Added estimated grid point count display (uses turf.area / resolution²). Added amber performance warning when ≤10m and >5000 points.
+
+### Files Modified
+- `src/components/panels/AnalysisPanel.tsx` (GridResolutionSlider component with RESOLUTION_STEPS array)
+
+---
+
+## Task 3: Visible & Editable Comparison Logic
+**Status**: COMPLETE
+
+### Problem
+Decision rules were hardcoded and invisible to users. 2G always compared against 4th cell, 3G/4G always required both power and Qhyst conditions.
+
+### Fix
+- New `ComparisonConfig` type with `cellRank2G`, `requirePowerCondition`, `requireQhystCondition`
+- Made all decision functions accept optional config params (backward compatible)
+- Added collapsible "Comparison Settings" UI in AnalysisPanel above Module 3 button
+- 2G: dropdown to select 1st-6th strongest cell for comparison
+- 3G/4G: checkboxes for power and Qhyst conditions
+- Shows formula text: "System RSS > 4th strongest cell RSS"
+- ResultsPanel shows decision condition details with ✓/✗ indicators
+
+### Files Modified
+- `src/models/types.ts` (ComparisonConfig interface)
+- `src/constants/decisionThresholds.ts` (DEFAULT_COMPARISON_CONFIG)
+- `src/modules/prediction/comparison/decisionRules.ts` (configurable params)
+- `src/modules/prediction/comparison/comparisonEngine.ts` (pass config through)
+- `src/stores/uiSettingsStore.ts` (comparisonConfig state + action)
+- `src/components/panels/AnalysisPanel.tsx` (ComparisonSettings component)
+- `src/components/panels/ResultsPanel.tsx` (decision logic display)
+
+---
+
+## Task 4: One-Time OSM Building Import for Israel
+**Status**: COMPLETE
+
+### Problem
+Buildings had to be fetched manually each session via OSM.
+
+### Fix
+- IndexedDB schema bumped to v2 with `building_tiles` and `import_metadata` stores
+- Tile-based storage: Israel divided into 0.1° tiles (~663 tiles)
+- `buildingDbService.ts`: spatial queries by bounding box via tile keys
+- `israelBuildingImporter.ts`: resumable import with 2.5s rate limiting, progress callbacks, abort support
+- BuildingsPanel UI: "Import Israel Buildings" button with progress bar, tile/building counts, cancel button
+- Supports resume after interruption (skips already-cached tiles)
+
+### Files Created
+- `src/services/buildingDbService.ts`
+- `src/services/israelBuildingImporter.ts`
+
+### Files Modified
+- `src/services/storageService.ts` (v2 schema, BuildingTile/ImportMetadata types, new store exports)
+- `src/components/panels/BuildingsPanel.tsx` (import UI section)
+
+---
+
+## Task 5: Module 2 Auto-Include Persistent Buildings
+**Status**: COMPLETE
+
+### Problem
+Module 2 only used buildings from the current session's manual fetch.
+
+### Fix
+All three module runners (Module 1, 2, 3) now query IndexedDB for persistent buildings before computation. Merged with session buildings (dedup by ID). Building count displayed in status: "X session + Y from DB".
+
+### Files Modified
+- `src/components/panels/AnalysisPanel.tsx` (async getAllBuildingsForBounds, async module runners)
+
+---
+
+## Task 6: System Profile Editing + Extended Parameters
+**Status**: COMPLETE
+
+### Problem
+No edit UI for systems; limited parameters.
+
+### Fix
+- 8 new optional parameters on SystemProfile: mechanical_tilt_deg, electrical_tilt_deg, vertical_beamwidth_deg, cable_loss_db, bandwidth_mhz, mimo_config, qrxlevmin_dbm, diversity_gain_db
+- New `SystemForm` component (replaces AddSystemForm) supporting add + edit modes
+- Collapsible "Advanced Settings" section for optional parameters
+- Edit button (pencil icon) on each system row in SystemPanel
+- Azimuth auto-calculation from deployment→target bearing with "Use auto" button
+
+### Files Created
+- `src/components/panels/SystemForm.tsx`
+
+### Files Modified
+- `src/models/types.ts` (8 optional fields on SystemProfile)
+- `src/components/panels/SystemPanel.tsx` (edit button, editingSystemId state)
+- `src/components/panels/AddSystemForm.tsx` (re-exports SystemForm for backward compat)
+
+---
+
+## Task 7: Manual Coordinate Editing + Format Switching
+**Status**: COMPLETE
+
+### Problem
+Coordinates only editable by map click/drag. No text input or coordinate system support.
+
+### Fix
+- New `coordinateConverter.ts` utility: DD ↔ DMS ↔ UTM ↔ MGRS conversions
+- New `CoordinateEditor` component: format dropdown + text input + Apply button
+- Integrated inline in AnalysisPanel below Target and Deploy status rows
+- Pencil (✎) icon toggles coordinate editor
+- Format switching converts in-place without data loss
+- Uses proj4 (UTM) and mgrs (MGRS) libraries
+
+### Dependencies Added
+- `proj4` + `@types/proj4` — UTM coordinate conversions
+- `mgrs` — Military Grid Reference System conversions
+
+### Files Created
+- `src/utils/coordinateConverter.ts`
+- `src/components/panels/CoordinateEditor.tsx`
+
+### Files Modified
+- `src/components/panels/AnalysisPanel.tsx` (CoordinateEditor integration)
+
+---
+
+## Session 6 — New Tests (71 tests in 4 new files)
+- `src/__tests__/utils/coordinateConverter.test.ts` (30 tests)
+- `src/__tests__/services/buildingDbService.test.ts` (12 tests)
+- `src/__tests__/services/israelBuildingImporter.test.ts` (7 tests)
+- `src/__tests__/modules/prediction/comparison/comparisonConfig.test.ts` (22 tests)
+
+## Session 6 — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 294 tests pass (223 existing + 71 new)
+- [x] `npm run build` — production build succeeds (939 KB)

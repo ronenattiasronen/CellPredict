@@ -1,8 +1,10 @@
-import { useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { useBuildingStore } from '../../stores/buildingStore.js';
 import { fetchBuildingsFromOSM } from '../../services/osmBuildingService.js';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { Tooltip } from '../ui/Tooltip.js';
+import { getImportStatus, runIsraelImport } from '../../services/israelBuildingImporter.js';
+import type { ImportMetadata } from '../../services/storageService.js';
 
 export function BuildingsPanel() {
   const {
@@ -23,7 +25,48 @@ export function BuildingsPanel() {
   const [visibleCount, setVisibleCount] = useState(100);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Israel building import state
+  const [importStatus, setImportStatus] = useState<ImportMetadata | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
   const polygon = useMapInteractionStore((s) => s.polygon);
+
+  // Load import status from IndexedDB on mount
+  useEffect(() => {
+    getImportStatus().then((status) => {
+      if (status) setImportStatus(status);
+    });
+  }, []);
+
+  const handleImportIsrael = useCallback(async () => {
+    setIsImporting(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    try {
+      await runIsraelImport(
+        (progress) => {
+          setImportStatus({
+            key: 'israel_import',
+            totalTiles: progress.totalTiles,
+            completedTiles: progress.completedTiles,
+            totalBuildings: progress.totalBuildings,
+            status: progress.status,
+            startedAt: importStatus?.startedAt,
+          });
+        },
+        controller.signal,
+      );
+    } finally {
+      setIsImporting(false);
+      abortControllerRef.current = null;
+    }
+  }, [importStatus?.startedAt]);
+
+  const handleCancelImport = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
 
   // Import GeoJSON file
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -92,8 +135,92 @@ export function BuildingsPanel() {
     ? (buildings.reduce((sum, b) => sum + b.height_m, 0) / buildings.length).toFixed(1)
     : '0';
 
+  // Format large numbers for display
+  const formatBuildingCount = (count: number): string => {
+    if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+    if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`;
+    return String(count);
+  };
+
+  const importProgressPercent =
+    importStatus && importStatus.totalTiles > 0
+      ? Math.round((importStatus.completedTiles / importStatus.totalTiles) * 100)
+      : 0;
+
   return (
     <div className="space-y-3">
+      {/* Persistent Building Database Section */}
+      <div className="space-y-2 border-b border-slate-200 pb-3">
+        <h3 className="text-sm font-semibold text-slate-700">
+          Persistent Building Database
+        </h3>
+
+        {/* Import status display */}
+        <div className="text-xs text-slate-600">
+          {!importStatus || importStatus.status === 'not_started' ? (
+            <span className="text-slate-400">Not imported</span>
+          ) : importStatus.status === 'in_progress' ? (
+            <span className="text-amber-600">
+              In progress ({importStatus.completedTiles}/{importStatus.totalTiles} tiles)
+            </span>
+          ) : importStatus.status === 'complete' ? (
+            <span className="text-green-600">
+              Complete ({formatBuildingCount(importStatus.totalBuildings)} buildings)
+            </span>
+          ) : importStatus.status === 'cancelled' ? (
+            <span className="text-red-500">
+              Cancelled ({importStatus.completedTiles}/{importStatus.totalTiles} tiles,{' '}
+              {formatBuildingCount(importStatus.totalBuildings)} buildings)
+            </span>
+          ) : null}
+        </div>
+
+        {/* Progress bar during import */}
+        {isImporting && importStatus && (
+          <div className="space-y-1">
+            <div className="w-full bg-slate-200 rounded-full h-2">
+              <div
+                className="bg-blue-500 h-2 rounded-full transition-all duration-300"
+                style={{ width: `${importProgressPercent}%` }}
+              />
+            </div>
+            <div className="flex justify-between text-[10px] text-slate-500">
+              <span>
+                {importStatus.completedTiles}/{importStatus.totalTiles} tiles
+              </span>
+              <span>{formatBuildingCount(importStatus.totalBuildings)} buildings</span>
+              <span>{importProgressPercent}%</span>
+            </div>
+          </div>
+        )}
+
+        {/* Import / Cancel buttons */}
+        <div className="space-y-1.5">
+          {!isImporting ? (
+            <Tooltip content="Download all buildings in Israel from OpenStreetMap (one-time, resumable)">
+              <button
+                className="w-full text-[10px] px-2 py-1.5 rounded bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-40"
+                onClick={handleImportIsrael}
+                disabled={importStatus?.status === 'complete'}
+              >
+                {importStatus?.status === 'complete'
+                  ? 'Israel Buildings Imported'
+                  : importStatus?.status === 'cancelled' || importStatus?.status === 'in_progress'
+                    ? 'Resume Israel Import'
+                    : 'Import Israel Buildings'}
+              </button>
+            </Tooltip>
+          ) : (
+            <button
+              className="w-full text-[10px] px-2 py-1.5 rounded bg-red-500 text-white hover:bg-red-600"
+              onClick={handleCancelImport}
+            >
+              Cancel Import
+            </button>
+          )}
+        </div>
+      </div>
+
       <h3 className="text-sm font-semibold text-slate-700">Buildings</h3>
 
       {/* Status */}

@@ -257,6 +257,24 @@ function TargetResultHighlight({
         <span className="text-slate-500">Serving Cell</span>
         <span className="truncate">{point.serving_cell_id || 'N/A'}</span>
       </div>
+
+      {/* Decision logic details */}
+      {point.confidence_notes.length > 0 && (
+        <div className="mt-1.5 pt-1.5 border-t border-current/10 space-y-0.5">
+          <div className="text-[10px] font-medium text-slate-500">Decision Logic:</div>
+          {point.confidence_notes
+            .filter((n) => n.includes('>') || n.includes('<') || n.includes('RSS') || n.includes('RSRP') || n.includes('Qhyst'))
+            .slice(0, 4)
+            .map((note, i) => (
+              <div key={i} className="text-[10px] text-slate-500 flex items-start gap-1">
+                <span className={note.includes('>') && !note.includes('<=') ? 'text-green-600' : 'text-red-500'}>
+                  {note.includes('>') && !note.includes('<=') ? '\u2713' : '\u2717'}
+                </span>
+                <span>{note}</span>
+              </div>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

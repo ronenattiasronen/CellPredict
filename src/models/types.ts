@@ -105,6 +105,16 @@ export interface SystemProfile {
   qhyst_db: number;
   sensitivity_dbm: number;
   additional_losses_db: number;
+
+  // Advanced parameters (optional — used when provided, defaults applied otherwise)
+  mechanical_tilt_deg?: number;
+  electrical_tilt_deg?: number;
+  vertical_beamwidth_deg?: number;
+  cable_loss_db?: number;
+  bandwidth_mhz?: number;
+  mimo_config?: '1x1' | '2x2' | '4x4';
+  qrxlevmin_dbm?: number;
+  diversity_gain_db?: number;
 }
 
 // --- Confidence ---
@@ -264,6 +274,17 @@ export interface RSSResult {
   fadeMargin_dB: number;
   model: 'okumura-hata' | 'cost231' | 'fspl';
   confidenceChecks: ConfidenceCheck[];
+}
+
+// --- Comparison Configuration ---
+
+export interface ComparisonConfig {
+  /** 2G: which cell rank to compare against (1-indexed: 1=strongest, 4=default) */
+  cellRank2G: number;
+  /** 3G/4G: require power condition for SUCCESS */
+  requirePowerCondition: boolean;
+  /** 3G/4G: require Qhyst condition for SUCCESS */
+  requireQhystCondition: boolean;
 }
 
 // --- Decision Result Detail ---

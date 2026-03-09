@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useCellStore } from '../../stores/cellStore.js';
 import { useSystemStore } from '../../stores/systemStore.js';
 import { useShallow } from 'zustand/react/shallow';
@@ -9,15 +9,18 @@ import { estimateMaxRange } from '../../modules/propagation/rangeEstimator.js';
 import { generateBestServerMap } from '../../modules/prediction/serving-cell/bestServerMap.js';
 import { reversePositioningSweep } from '../../modules/prediction/reverse/reversePositioning.js';
 import { runComparisonAtPoint, runComparisonFromModule1 } from '../../modules/prediction/comparison/comparisonEngine.js';
-import type { Technology } from '../../models/types.js';
+import type { Technology, GeoPolygon, Building, ComparisonConfig } from '../../models/types.js';
+import * as turf from '@turf/turf';
 import { computeStatistics } from '../../modules/prediction/comparison/statisticsEngine.js';
 import { Tooltip } from '../ui/Tooltip.js';
 import { useBuildingStore } from '../../stores/buildingStore.js';
+import { getBuildingsInBounds } from '../../services/buildingDbService.js';
+import { CoordinateEditor } from './CoordinateEditor.js';
 
 export function AnalysisPanel() {
   const cells = useCellStore(useShallow((s) => s.filteredCells()));
   const selectedSystem = useSystemStore((s) => s.selectedSystem());
-  const { environmentType, reliabilityPercent, gridResolutionM, hm_m } =
+  const { environmentType, reliabilityPercent, gridResolutionM, hm_m, comparisonConfig } =
     useUISettingsStore();
 
   const {
@@ -31,27 +34,63 @@ export function AnalysisPanel() {
     setComputeProgress,
   } = useMapInteractionStore();
 
-  const buildings = useBuildingStore((s) => s.buildings);
+  const sessionBuildings = useBuildingStore((s) => s.buildings);
 
   const activeTarget = targetPoints.find((t) => t.id === activeTargetId);
   const activeTargetLabel = activeTarget?.label ?? 'T?';
+
+  const [showTargetCoordEditor, setShowTargetCoordEditor] = useState(false);
+  const [showDeployCoordEditor, setShowDeployCoordEditor] = useState(false);
+  const [dbBuildingCount, setDbBuildingCount] = useState<number | null>(null);
 
   const params = {
     environmentType,
     reliabilityPercent,
     hm_m,
     technology: (selectedSystem?.technology ?? '4G') as Technology,
+    comparisonConfig,
   };
+
+  /** Merge session buildings with persistent DB buildings (dedup by ID) */
+  const getAllBuildingsForBounds = useCallback(async (bounds: {
+    south: number; west: number; north: number; east: number;
+  }): Promise<Building[]> => {
+    try {
+      const dbBuildings = await getBuildingsInBounds(bounds);
+      if (dbBuildings.length === 0 && sessionBuildings.length === 0) return [];
+
+      // Merge: session buildings take priority (may have user edits)
+      const sessionIds = new Set(sessionBuildings.map((b) => b.id));
+      const merged = [...sessionBuildings];
+      for (const b of dbBuildings) {
+        if (!sessionIds.has(b.id)) merged.push(b);
+      }
+      setDbBuildingCount(dbBuildings.length);
+      return merged;
+    } catch {
+      // IndexedDB might not have the building_tiles store yet
+      return sessionBuildings.length > 0 ? sessionBuildings : [];
+    }
+  }, [sessionBuildings]);
 
   const runModule1 = useCallback(() => {
     if (!polygon || cells.length === 0) return;
     setIsComputing(true);
     setComputeProgress(0);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
         const grid = generateGrid(polygon, gridResolutionM);
+        setComputeProgress(10);
+
+        // Get buildings from DB + session
+        const turfPoly = turf.polygon(polygon.coordinates);
+        const bbox = turf.bbox(turfPoly);
+        const buildings = await getAllBuildingsForBounds({
+          south: bbox[1], west: bbox[0], north: bbox[3], east: bbox[2],
+        });
         setComputeProgress(20);
+
         const results = generateBestServerMap(grid, cells, params, buildings.length > 0 ? buildings : undefined);
         useMapInteractionStore.getState().addLayer({
           name: 'Best Server Map',
@@ -66,16 +105,15 @@ export function AnalysisPanel() {
         setIsComputing(false);
       }
     }, 50);
-  }, [polygon, cells, gridResolutionM, params, setIsComputing, setComputeProgress]);
+  }, [polygon, cells, gridResolutionM, params, getAllBuildingsForBounds, setIsComputing, setComputeProgress]);
 
   const runModule2 = useCallback(() => {
     if (!polygon || !targetPoint || !selectedSystem) return;
     setIsComputing(true);
     setComputeProgress(0);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
-        // Use expanded grid for Module 2 — extend until no reception
         const bufferKm = estimateMaxRange({
           tx_power_dbm: selectedSystem.tx_power_dbm,
           antenna_gain_dbi: selectedSystem.antenna_gain_dbi,
@@ -86,7 +124,20 @@ export function AnalysisPanel() {
           antenna_height_m: selectedSystem.antenna_height_m,
         });
         const grid = generateExpandedGrid(polygon, gridResolutionM, bufferKm);
+        setComputeProgress(10);
+
+        // Calculate expanded bounds for building query
+        const turfPoly = turf.polygon(polygon.coordinates);
+        const bbox = turf.bbox(turfPoly);
+        const expandedBounds = {
+          south: bbox[1] - bufferKm / 111,
+          west: bbox[0] - bufferKm / (111 * Math.cos(bbox[1] * Math.PI / 180)),
+          north: bbox[3] + bufferKm / 111,
+          east: bbox[2] + bufferKm / (111 * Math.cos(bbox[3] * Math.PI / 180)),
+        };
+        const buildings = await getAllBuildingsForBounds(expandedBounds);
         setComputeProgress(20);
+
         const results = reversePositioningSweep(
           grid,
           targetPoint,
@@ -108,7 +159,7 @@ export function AnalysisPanel() {
         setIsComputing(false);
       }
     }, 50);
-  }, [polygon, targetPoint, selectedSystem, gridResolutionM, params, activeTargetLabel, setIsComputing, setComputeProgress]);
+  }, [polygon, targetPoint, selectedSystem, gridResolutionM, environmentType, params, activeTargetLabel, getAllBuildingsForBounds, setIsComputing, setComputeProgress]);
 
   // Check if Module 1 has been run (needed for Module 3)
   const { layers } = useMapInteractionStore();
@@ -118,7 +169,6 @@ export function AnalysisPanel() {
     if (!targetPoint || !deploymentPoint || !selectedSystem || cells.length === 0)
       return;
 
-    // Find the most recent Module 1 layer
     const storeState = useMapInteractionStore.getState();
     const module1Layers = storeState.layers.filter((l) => l.moduleType === 'module1');
     const module1Layer = module1Layers[module1Layers.length - 1];
@@ -127,11 +177,21 @@ export function AnalysisPanel() {
     setIsComputing(true);
     setComputeProgress(0);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
         setComputeProgress(10);
 
-        // Grid-based comparison using Module 1 results
+        // Get buildings from DB + session
+        let buildings: Building[] = [];
+        if (polygon) {
+          const turfPoly = turf.polygon(polygon.coordinates);
+          const bbox = turf.bbox(turfPoly);
+          buildings = await getAllBuildingsForBounds({
+            south: bbox[1], west: bbox[0], north: bbox[3], east: bbox[2],
+          });
+        }
+        setComputeProgress(20);
+
         const gridResults = runComparisonFromModule1(
           module1Layer.results,
           deploymentPoint,
@@ -142,7 +202,6 @@ export function AnalysisPanel() {
         );
         setComputeProgress(80);
 
-        // Also compute the target-specific result for prominent display
         const targetResult = runComparisonAtPoint(
           targetPoint,
           deploymentPoint,
@@ -164,14 +223,13 @@ export function AnalysisPanel() {
           targetLabel: activeTargetLabel,
         });
 
-        // Set target-specific result for prominent display in results panel
         storeState.setSelectedGridPoint(targetResult);
         setComputeProgress(100);
       } finally {
         setIsComputing(false);
       }
     }, 50);
-  }, [targetPoint, deploymentPoint, selectedSystem, cells, params, activeTargetLabel, buildings, setIsComputing, setComputeProgress]);
+  }, [targetPoint, deploymentPoint, selectedSystem, cells, params, activeTargetLabel, polygon, getAllBuildingsForBounds, setIsComputing, setComputeProgress]);
 
   // Target status detail
   const targetDetail =
@@ -190,9 +248,74 @@ export function AnalysisPanel() {
         <StatusRow label="Cells" ok={cells.length > 0} detail={`${cells.length} loaded`} />
         <StatusRow label="System" ok={!!selectedSystem} detail={selectedSystem?.name ?? 'Not selected'} />
         <StatusRow label="Polygon" ok={!!polygon} detail={polygon ? 'Drawn' : 'Not drawn'} />
-        <StatusRow label="Target" ok={targetPoints.length > 0} detail={targetDetail} />
-        <StatusRow label="Deploy" ok={!!deploymentPoint} detail={deploymentPoint ? `${deploymentPoint.lat.toFixed(4)}, ${deploymentPoint.lng.toFixed(4)}` : 'Not placed'} />
-        <StatusRow label="Buildings" ok={buildings.length > 0} detail={buildings.length > 0 ? `${buildings.length} loaded (used in analysis)` : 'None'} />
+
+        {/* Target with coordinate editor */}
+        <div>
+          <div className="flex items-center gap-1">
+            <StatusRow label="Target" ok={targetPoints.length > 0} detail={targetDetail} />
+            {targetPoint && (
+              <button
+                className="text-[10px] text-blue-500 hover:text-blue-700 shrink-0"
+                onClick={() => setShowTargetCoordEditor(!showTargetCoordEditor)}
+                title="Edit coordinates"
+              >
+                {showTargetCoordEditor ? '\u2715' : '\u270E'}
+              </button>
+            )}
+          </div>
+          {showTargetCoordEditor && targetPoint && activeTarget && (
+            <div className="ml-5 mt-1">
+              <CoordinateEditor
+                lat={targetPoint.lat}
+                lng={targetPoint.lng}
+                onUpdate={(lat, lng) => {
+                  useMapInteractionStore.getState().updateTargetPoint(activeTarget.id, { lat, lng });
+                }}
+                label="Target"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Deployment with coordinate editor */}
+        <div>
+          <div className="flex items-center gap-1">
+            <StatusRow label="Deploy" ok={!!deploymentPoint} detail={deploymentPoint ? `${deploymentPoint.lat.toFixed(4)}, ${deploymentPoint.lng.toFixed(4)}` : 'Not placed'} />
+            {deploymentPoint && (
+              <button
+                className="text-[10px] text-blue-500 hover:text-blue-700 shrink-0"
+                onClick={() => setShowDeployCoordEditor(!showDeployCoordEditor)}
+                title="Edit coordinates"
+              >
+                {showDeployCoordEditor ? '\u2715' : '\u270E'}
+              </button>
+            )}
+          </div>
+          {showDeployCoordEditor && deploymentPoint && (
+            <div className="ml-5 mt-1">
+              <CoordinateEditor
+                lat={deploymentPoint.lat}
+                lng={deploymentPoint.lng}
+                onUpdate={(lat, lng) => {
+                  useMapInteractionStore.getState().setDeploymentPoint({ lat, lng });
+                }}
+                label="Deploy"
+              />
+            </div>
+          )}
+        </div>
+
+        <StatusRow
+          label="Buildings"
+          ok={sessionBuildings.length > 0 || (dbBuildingCount !== null && dbBuildingCount > 0)}
+          detail={
+            dbBuildingCount !== null && dbBuildingCount > 0
+              ? `${sessionBuildings.length} session + ${dbBuildingCount} from DB`
+              : sessionBuildings.length > 0
+                ? `${sessionBuildings.length} loaded (used in analysis)`
+                : 'None (auto-loaded from DB if available)'
+          }
+        />
       </div>
 
       {/* Target selector — shown when multiple targets exist */}
@@ -245,6 +368,9 @@ export function AnalysisPanel() {
           </button>
         </Tooltip>
 
+        {/* Comparison Settings — shown above Module 3 button */}
+        <ComparisonSettings technology={(selectedSystem?.technology ?? '4G') as Technology} />
+
         <Tooltip
           content={
             !hasModule1Layer
@@ -271,30 +397,7 @@ export function AnalysisPanel() {
       </div>
 
       {/* Grid resolution control */}
-      <div className="space-y-1">
-        <Tooltip content="Grid spacing in meters — finer means more accurate but slower" position="left">
-          <label className="text-xs text-slate-500">
-            Grid Resolution: {gridResolutionM}m
-          </label>
-        </Tooltip>
-        <input
-          type="range"
-          min={25}
-          max={500}
-          step={25}
-          value={gridResolutionM}
-          onChange={(e) =>
-            useUISettingsStore
-              .getState()
-              .setGridResolutionM(Number(e.target.value))
-          }
-          className="w-full h-1 accent-blue-600"
-        />
-        <div className="flex justify-between text-[10px] text-slate-400">
-          <span>25m (fine)</span>
-          <span>500m (coarse)</span>
-        </div>
-      </div>
+      <GridResolutionSlider polygon={polygon} />
     </div>
   );
 }
@@ -317,6 +420,145 @@ function StatusRow({
       <span className={`flex-1 truncate ${ok ? 'text-slate-700' : 'text-slate-400'}`}>
         {detail}
       </span>
+    </div>
+  );
+}
+
+// --- Comparison Settings ---
+
+function ComparisonSettings({ technology }: { technology: Technology }) {
+  const [expanded, setExpanded] = useState(false);
+  const config = useUISettingsStore((s) => s.comparisonConfig);
+
+  const setConfig = (updates: Partial<ComparisonConfig>) => {
+    useUISettingsStore.getState().setComparisonConfig(updates);
+  };
+
+  // Build formula text
+  const formulaText = technology === '2G'
+    ? `System RSS > ${ordinalStr(config.cellRank2G)} strongest cell RSS`
+    : `System ${technology === '4G' ? 'RSRP' : 'RSS'} > Serving + Qhyst${config.requirePowerCondition && config.requireQhystCondition ? ' AND System Qhyst > Serving Qhyst' : config.requireQhystCondition ? ' (Qhyst only)' : ''}`;
+
+  return (
+    <div className="border border-slate-200 rounded overflow-hidden">
+      <button
+        className="w-full px-2 py-1.5 text-[10px] text-slate-500 hover:bg-slate-50 flex items-center justify-between"
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span>Comparison Logic: <span className="text-slate-700 font-medium">{formulaText}</span></span>
+        <span>{expanded ? '\u25BE' : '\u25B8'}</span>
+      </button>
+
+      {expanded && (
+        <div className="px-2 pb-2 space-y-2 border-t border-slate-100">
+          {technology === '2G' ? (
+            <div className="flex items-center gap-2 mt-2">
+              <label className="text-[10px] text-slate-500">Compare against</label>
+              <select
+                className="text-[10px] rounded border border-slate-200 px-1 py-0.5"
+                value={config.cellRank2G}
+                onChange={(e) => setConfig({ cellRank2G: Number(e.target.value) })}
+              >
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <option key={n} value={n}>{ordinalStr(n)} strongest cell</option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="mt-2 space-y-1">
+              <label className="text-[10px] text-slate-500 block">Required conditions for SUCCESS:</label>
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={config.requirePowerCondition}
+                  onChange={(e) => setConfig({ requirePowerCondition: e.target.checked })}
+                  className="w-3 h-3 accent-purple-600"
+                />
+                Power: System {technology === '4G' ? 'RSRP' : 'RSS'} {'>'} Serving + Qhyst
+              </label>
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={config.requireQhystCondition}
+                  onChange={(e) => setConfig({ requireQhystCondition: e.target.checked })}
+                  className="w-3 h-3 accent-purple-600"
+                />
+                Qhyst: System Qhyst {'>'} Serving Qhyst
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ordinalStr(n: number): string {
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
+// --- Grid Resolution Slider ---
+
+const RESOLUTION_STEPS = [5, 10, 15, 20, 25, 50, 75, 100, 150, 200, 250, 300, 350, 400, 450, 500];
+
+function estimateGridPoints(polygon: GeoPolygon | null, resolutionM: number): number | null {
+  if (!polygon) return null;
+  try {
+    const turfPoly = turf.polygon(polygon.coordinates);
+    const areaM2 = turf.area(turfPoly);
+    return Math.round(areaM2 / (resolutionM * resolutionM));
+  } catch {
+    return null;
+  }
+}
+
+function GridResolutionSlider({ polygon }: { polygon: GeoPolygon | null }) {
+  const gridResolutionM = useUISettingsStore((s) => s.gridResolutionM);
+  const sliderIndex = RESOLUTION_STEPS.indexOf(gridResolutionM);
+  const currentIndex = sliderIndex >= 0 ? sliderIndex : RESOLUTION_STEPS.findIndex((v) => v >= gridResolutionM);
+
+  const estimatedPoints = estimateGridPoints(polygon, gridResolutionM);
+
+  const formatPoints = (n: number): string => {
+    if (n >= 1_000_000) return `~${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `~${(n / 1_000).toFixed(1)}K`;
+    return `~${n}`;
+  };
+
+  return (
+    <div className="space-y-1">
+      <Tooltip content="Grid spacing in meters -- finer means more accurate but slower" position="left">
+        <label className="text-xs text-slate-500">
+          Grid Resolution: {gridResolutionM}m
+          {estimatedPoints !== null && (
+            <span className="text-slate-400 ml-1">({formatPoints(estimatedPoints)} pts)</span>
+          )}
+        </label>
+      </Tooltip>
+      <input
+        type="range"
+        min={0}
+        max={RESOLUTION_STEPS.length - 1}
+        step={1}
+        value={currentIndex >= 0 ? currentIndex : 0}
+        onChange={(e) => {
+          const idx = Number(e.target.value);
+          const resolution = RESOLUTION_STEPS[idx];
+          useUISettingsStore.getState().setGridResolutionM(resolution);
+        }}
+        className="w-full h-1 accent-blue-600"
+      />
+      <div className="flex justify-between text-[10px] text-slate-400">
+        <span>5m (finest)</span>
+        <span>500m (coarse)</span>
+      </div>
+      {gridResolutionM <= 10 && estimatedPoints !== null && estimatedPoints > 5000 && (
+        <div className="bg-amber-50 border border-amber-200 rounded px-2 py-1 text-[10px] text-amber-700">
+          {formatPoints(estimatedPoints)} grid points -- computation may take longer
+        </div>
+      )}
     </div>
   );
 }

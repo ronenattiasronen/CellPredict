@@ -2,7 +2,7 @@
 // Decision & Confidence Margin Thresholds
 // ============================================================
 
-import type { ConfidenceLevel } from '../models/types.js';
+import type { ConfidenceLevel, ComparisonConfig } from '../models/types.js';
 
 /** Confidence margin classification based on delta dB */
 export const CONFIDENCE_MARGIN_THRESHOLDS: {
@@ -32,3 +32,10 @@ export const MIN_CELLS_FOR_2G_DECISION = 4;
 
 /** The index of the cell to compare against in 2G (0-indexed) */
 export const CELL_RANK_2G = 3; // 4th cell (0-indexed)
+
+/** Default comparison configuration (matches original hardcoded behavior) */
+export const DEFAULT_COMPARISON_CONFIG: ComparisonConfig = {
+  cellRank2G: 4,
+  requirePowerCondition: true,
+  requireQhystCondition: true,
+};

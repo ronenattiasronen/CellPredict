@@ -4,7 +4,9 @@ import type {
   HeatmapProfile,
   ReliabilityLevel,
   PredictionType,
+  ComparisonConfig,
 } from '../models/types.js';
+import { DEFAULT_COMPARISON_CONFIG } from '../constants/decisionThresholds.js';
 
 export interface UISettingsState {
   // Map layers visibility
@@ -20,6 +22,9 @@ export interface UISettingsState {
   heatmapProfile: HeatmapProfile;
   gridResolutionM: number;
   hm_m: number; // mobile antenna height
+
+  // Comparison config
+  comparisonConfig: ComparisonConfig;
 
   // UI state
   activeModule: PredictionType | null;
@@ -37,6 +42,7 @@ export interface UISettingsState {
   setHeatmapProfile: (profile: HeatmapProfile) => void;
   setGridResolutionM: (resolution: number) => void;
   setHmM: (hm: number) => void;
+  setComparisonConfig: (config: Partial<ComparisonConfig>) => void;
   setActiveModule: (module: PredictionType | null) => void;
   setSidePanelOpen: (open: boolean) => void;
   setSidePanelTab: (tab: UISettingsState['sidePanelTab']) => void;
@@ -56,6 +62,9 @@ export const useUISettingsStore = create<UISettingsState>((set) => ({
   heatmapProfile: 'detailed',
   gridResolutionM: 50,
   hm_m: 1.5,
+
+  // Default comparison config
+  comparisonConfig: { ...DEFAULT_COMPARISON_CONFIG },
 
   // Default UI state
   activeModule: null,
@@ -80,6 +89,8 @@ export const useUISettingsStore = create<UISettingsState>((set) => ({
   setHeatmapProfile: (profile) => set({ heatmapProfile: profile }),
   setGridResolutionM: (resolution) => set({ gridResolutionM: resolution }),
   setHmM: (hm) => set({ hm_m: hm }),
+  setComparisonConfig: (config) =>
+    set((state) => ({ comparisonConfig: { ...state.comparisonConfig, ...config } })),
   setActiveModule: (module) => set({ activeModule: module }),
   setSidePanelOpen: (open) => set({ sidePanelOpen: open }),
   setSidePanelTab: (tab) => set({ sidePanelTab: tab }),

@@ -12,6 +12,7 @@ import type {
   GridPointResult,
   Technology,
   Building,
+  ComparisonConfig,
 } from '../../../models/types.js';
 import { findServingCell } from '../serving-cell/servingCellFinder.js';
 import { calculateReversePositioning } from '../reverse/reversePositioning.js';
@@ -22,6 +23,7 @@ export interface ComparisonParams {
   reliabilityPercent: ReliabilityLevel;
   hm_m: number;
   technology: Technology;
+  comparisonConfig?: ComparisonConfig;
 }
 
 /**
@@ -74,6 +76,7 @@ export function runComparisonAtPoint(
     servingQhyst,
     reverseResult.rss_at_target_dbm,
     system.qhyst_db,
+    params.comparisonConfig,
   );
 
   // Combine confidence notes
@@ -183,6 +186,7 @@ export function runComparisonFromModule1(
       servingQhyst,
       reverseResult.rss_at_target_dbm,
       system.qhyst_db,
+      params.comparisonConfig,
     );
 
     // Combine confidence notes
