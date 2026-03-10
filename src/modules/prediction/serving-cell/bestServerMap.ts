@@ -3,7 +3,7 @@
 // ============================================================
 
 import type { Cell, GeoPoint, GridPointResult, Building } from '../../../models/types.js';
-import { findServingCell, type ServingCellParams } from './servingCellFinder.js';
+import { findServingCell, type ServingCellParams, type ElevationLookupFn } from './servingCellFinder.js';
 import { precomputeBuildingBBoxes } from '../../propagation/buildingLoss.js';
 
 /**
@@ -13,6 +13,7 @@ import { precomputeBuildingBBoxes } from '../../propagation/buildingLoss.js';
  * @param cells - Array of all cells to evaluate
  * @param params - Environment and reliability settings
  * @param buildings - Optional array of buildings for obstruction loss
+ * @param elevationLookup - Optional elevation lookup for terrain diffraction loss
  * @returns Array of GridPointResult, one per grid point
  */
 export function generateBestServerMap(
@@ -20,11 +21,12 @@ export function generateBestServerMap(
   cells: Cell[],
   params: ServingCellParams,
   buildings?: Building[],
+  elevationLookup?: ElevationLookupFn,
 ): GridPointResult[] {
   // Pre-compute building bounding boxes once for the entire grid sweep
   const bboxes = buildings && buildings.length > 0
     ? precomputeBuildingBBoxes(buildings)
     : undefined;
 
-  return grid.map((point) => findServingCell(point, cells, params, buildings, bboxes));
+  return grid.map((point) => findServingCell(point, cells, params, buildings, bboxes, elevationLookup));
 }

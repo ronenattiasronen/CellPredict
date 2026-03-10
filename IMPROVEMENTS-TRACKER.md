@@ -1,7 +1,7 @@
 # CellPredict — Improvements Tracker
 
 ## Overview
-Twenty-three improvements + bug fixes implemented across eight sessions. All 314 tests pass, typecheck clean, build succeeds.
+Twenty-five improvements + bug fixes implemented across ten sessions. All 342 tests pass, typecheck clean, build succeeds.
 
 ---
 
@@ -919,3 +919,101 @@ Module 1 and Module 3 results are unchanged.
 - [x] `npm run typecheck` — zero errors
 - [x] `npm run test` — 314 tests pass
 - [x] `npm run build` — production build succeeds (941 KB)
+
+---
+
+# Session 9 — Terrain Diffraction Support
+
+---
+
+## Improvement 24: Terrain-Aware RF Propagation (ITU-R P.526 Knife-Edge Diffraction)
+**Status**: COMPLETE
+
+### Problem
+CellPredict had no terrain awareness — hills, ridges, and valleys between TX and RX were ignored. Predictions in hilly regions (Galilee, Judean hills) were inaccurate because propagation models assumed flat terrain.
+
+### Solution
+Full terrain diffraction pipeline using Mapzen Terrain Tiles (AWS S3, free, ~4m resolution at zoom 15). On-demand tile fetch, IndexedDB caching, ITU-R P.526 single knife-edge diffraction loss calculation along each TX-RX path. Terrain loss (`terrain_loss_db`) added to RSS formula alongside building loss.
+
+### Key Technical Details
+- **Data source**: Mapzen Terrain Tiles on AWS S3 (Terrarium PNG encoding)
+- **Resolution**: ~4.1m/pixel at zoom 15 (31N latitude, Israel)
+- **Tile decode**: `elevation = (R x 256 + G + B / 256) - 32768` via OffscreenCanvas
+- **Lookup**: O(1) per point via tile-key hash map + bilinear interpolation
+- **Diffraction model**: ITU-R P.526 knife-edge: `J(v) = 6.9 + 20*log10(sqrt((v-0.1)^2+1) + v - 0.1)`
+- **Practical threshold**: Only apply loss when dominant Fresnel v > -0.1
+- **Loss cap**: 35 dB maximum per path
+- **Endpoint filter**: Skip profile points within 100m of TX/RX (unreliable Fresnel zone at endpoints)
+- **Expanded bounds**: Terrain tiles fetched for full TX-RX path coverage (polygon + cells + target + deployment)
+
+### Files Created (5)
+- `src/services/terrainTileService.ts` — Mapzen AWS tile fetch + Terrarium PNG decode
+- `src/services/elevationDbService.ts` — O(1) elevation lookup + IndexedDB caching
+- `src/modules/propagation/terrainLoss.ts` — ITU-R P.526 knife-edge diffraction
+- `src/stores/terrainStore.ts` — Zustand store (terrainEnabled, showTerrainOverlay, cachedTileCount)
+- `src/components/panels/TerrainPanel.tsx` — Terrain settings UI (enable/disable, cache status, info)
+
+### Files Modified (10)
+- `src/models/types.ts` — ElevationPoint, TerrainLossResult interfaces
+- `src/services/storageService.ts` — DB v3, TerrainTile type, terrain_tiles store
+- `src/modules/propagation/rssCalculator.ts` — terrain_loss_db parameter in RSS formula
+- `src/modules/prediction/serving-cell/servingCellFinder.ts` — elevationLookup threading
+- `src/modules/prediction/serving-cell/bestServerMap.ts` — elevationLookup threading
+- `src/modules/prediction/reverse/reversePositioning.ts` — elevationLookup threading (4 functions)
+- `src/modules/prediction/comparison/comparisonEngine.ts` — elevationLookup threading (3 functions)
+- `src/stores/uiSettingsStore.ts` — 'terrain' added to sidePanelTab union
+- `src/components/panels/SidePanel.tsx` — Terrain tab added
+- `src/components/panels/AnalysisPanel.tsx` — Terrain orchestration with expanded bounds per module
+
+### Tests Created
+- `src/__tests__/modules/propagation/terrainLoss.test.ts` — 28 tests (knife-edge loss, Fresnel nu, elevation profile, terrain loss calculation, flat terrain, ridge scenarios, null lookups)
+
+---
+
+## Session 9 — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 342 tests pass (314 existing + 28 new)
+- [x] `npm run build` — production build succeeds (952 KB)
+
+---
+
+# Session 10 — Side Panel Fix + Terrain Visual Overlay
+
+---
+
+## Improvement 25a: Side Panel Width Fix
+**Status**: COMPLETE
+
+### Problem
+With 7 tabs (Cells, Systems, Analysis, Results, Scenarios, Buildings, Terrain), the side panel at `w-80` (320px) was too narrow — tab labels were cramped/truncated.
+
+### Fix
+Changed `w-80` (320px) to `w-96` (384px) in SidePanel.tsx. Each tab now gets ~49px instead of ~41px.
+
+### Files Modified
+- `src/components/panels/SidePanel.tsx` — `w-80` to `w-96`
+
+---
+
+## Improvement 25b: Topographic Map Overlay
+**Status**: COMPLETE
+
+### Problem
+No way to visually see terrain elevation on the map. Terrain calculations were working (Session 9) but the user had no visual reference for topography.
+
+### Fix
+Added OpenTopoMap semi-transparent overlay (50% opacity) on top of the existing OSM base map. Shows contour lines, hillshading, and elevation markings. Toggleable via checkbox in the Terrain panel. Uses the existing `showTerrainOverlay` flag from `terrainStore.ts`.
+
+### Files Created (1)
+- `src/components/map/TerrainOverlayLayer.tsx` — OpenTopoMap TileLayer wrapper, reads `showTerrainOverlay` from terrain store
+
+### Files Modified (2)
+- `src/components/map/MapContainer.tsx` — Added `<TerrainOverlayLayer />` after base OSM layer
+- `src/components/panels/TerrainPanel.tsx` — Added "Show topographic overlay on map" checkbox
+
+---
+
+## Session 10 — Final QA
+- [x] `npm run typecheck` — zero errors
+- [x] `npm run test` — 342 tests pass
+- [x] `npm run build` — production build succeeds (953 KB)

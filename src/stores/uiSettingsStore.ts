@@ -29,7 +29,7 @@ export interface UISettingsState {
   // UI state
   activeModule: PredictionType | null;
   sidePanelOpen: boolean;
-  sidePanelTab: 'cells' | 'systems' | 'analysis' | 'results' | 'scenarios' | 'buildings';
+  sidePanelTab: 'cells' | 'systems' | 'analysis' | 'results' | 'scenarios' | 'buildings' | 'terrain';
 
   // Actions
   toggleHeatmap: () => void;

@@ -6,6 +6,7 @@ import { AnalysisPanel } from './AnalysisPanel.js';
 import { ResultsPanel } from './ResultsPanel.js';
 import { ScenarioManager } from './ScenarioManager.js';
 import { BuildingsPanel } from './BuildingsPanel.js';
+import { TerrainPanel } from './TerrainPanel.js';
 
 const TABS = [
   { key: 'cells' as const, label: 'Cells', tooltip: 'Manage cell sites and import data' },
@@ -14,6 +15,7 @@ const TABS = [
   { key: 'results' as const, label: 'Results', tooltip: 'View analysis results and export data' },
   { key: 'scenarios' as const, label: 'Scenarios', tooltip: 'Compare saved analysis scenarios' },
   { key: 'buildings' as const, label: 'Buildings', tooltip: 'Add buildings with heights for RF obstruction analysis' },
+  { key: 'terrain' as const, label: 'Terrain', tooltip: 'Terrain elevation for diffraction analysis' },
 ];
 
 export function SidePanel() {
@@ -34,7 +36,7 @@ export function SidePanel() {
   }
 
   return (
-    <aside className="w-80 bg-white border-l border-slate-200 flex flex-col shrink-0 z-10">
+    <aside className="w-96 bg-white border-l border-slate-200 flex flex-col shrink-0 z-10">
       {/* Tab bar */}
       <div className="flex border-b border-slate-200 shrink-0">
         {TABS.map((tab) => (
@@ -70,6 +72,7 @@ export function SidePanel() {
         {sidePanelTab === 'results' && <ResultsPanel />}
         {sidePanelTab === 'scenarios' && <ScenarioManager />}
         {sidePanelTab === 'buildings' && <BuildingsPanel />}
+        {sidePanelTab === 'terrain' && <TerrainPanel />}
       </div>
     </aside>
   );

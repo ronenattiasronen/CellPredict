@@ -15,6 +15,9 @@ import { computeStatistics } from '../../modules/prediction/comparison/statistic
 import { Tooltip } from '../ui/Tooltip.js';
 import { useBuildingStore } from '../../stores/buildingStore.js';
 import { getBuildingsInBounds, getCachedTileCount } from '../../services/buildingDbService.js';
+import { useTerrainStore } from '../../stores/terrainStore.js';
+import { getElevationsForAnalysis, getCachedTerrainTileCount } from '../../services/elevationDbService.js';
+import type { ElevationLookupFn } from '../../services/elevationDbService.js';
 import { CoordinateEditor } from './CoordinateEditor.js';
 
 export function AnalysisPanel() {
@@ -36,6 +39,7 @@ export function AnalysisPanel() {
   } = useMapInteractionStore();
 
   const sessionBuildings = useBuildingStore((s) => s.buildings);
+  const terrainEnabled = useTerrainStore((s) => s.terrainEnabled);
 
   const activeTarget = targetPoints.find((t) => t.id === activeTargetId);
   const activeTargetLabel = activeTarget?.label ?? 'T?';
@@ -92,6 +96,78 @@ export function AnalysisPanel() {
     }
   }, [sessionBuildings]);
 
+  /**
+   * Compute terrain bounds covering all TX→RX paths for a module.
+   * Terrain obstructions can be anywhere along the full path, so bounds
+   * must encompass all endpoints (polygon + cells + target + deployment).
+   */
+  const computeTerrainBounds = useCallback((
+    polygonBbox: [number, number, number, number],
+    cellLocations?: Array<{ lat: number; lng: number }>,
+    target?: { lat: number; lng: number } | null,
+    deployment?: { lat: number; lng: number } | null,
+    bufferKm?: number,
+  ): { south: number; west: number; north: number; east: number } => {
+    let south = polygonBbox[1], west = polygonBbox[0];
+    let north = polygonBbox[3], east = polygonBbox[2];
+
+    // Expand to include all cell locations
+    if (cellLocations) {
+      for (const loc of cellLocations) {
+        south = Math.min(south, loc.lat);
+        north = Math.max(north, loc.lat);
+        west = Math.min(west, loc.lng);
+        east = Math.max(east, loc.lng);
+      }
+    }
+
+    // Expand to include target point
+    if (target) {
+      south = Math.min(south, target.lat);
+      north = Math.max(north, target.lat);
+      west = Math.min(west, target.lng);
+      east = Math.max(east, target.lng);
+    }
+
+    // Expand to include deployment point
+    if (deployment) {
+      south = Math.min(south, deployment.lat);
+      north = Math.max(north, deployment.lat);
+      west = Math.min(west, deployment.lng);
+      east = Math.max(east, deployment.lng);
+    }
+
+    // Apply buffer margin (default 1km)
+    const margin = (bufferKm ?? 1) / 111;
+    const cosLat = Math.cos(((south + north) / 2) * Math.PI / 180);
+    south -= margin;
+    north += margin;
+    west -= margin / cosLat;
+    east += margin / cosLat;
+
+    return { south, west, north, east };
+  }, []);
+
+  /**
+   * Get elevation lookup for a bounding box.
+   * Returns undefined if terrain is disabled or tiles cannot be fetched.
+   */
+  const getElevationLookup = useCallback(async (
+    bounds: { south: number; west: number; north: number; east: number },
+  ): Promise<ElevationLookupFn | undefined> => {
+    if (!terrainEnabled) return undefined;
+    try {
+      const lookup = await getElevationsForAnalysis(bounds);
+      // Update cached tile count in terrain store
+      const tileCount = await getCachedTerrainTileCount();
+      useTerrainStore.getState().setCachedTileCount(tileCount);
+      return lookup ?? undefined;
+    } catch (err) {
+      console.warn('[AnalysisPanel] Failed to fetch terrain data:', err);
+      return undefined;
+    }
+  }, [terrainEnabled]);
+
   const runModule1 = useCallback(() => {
     if (!polygon || cells.length === 0) return;
     setIsComputing(true);
@@ -108,9 +184,15 @@ export function AnalysisPanel() {
         const buildings = await getAllBuildingsForBounds({
           south: bbox[1], west: bbox[0], north: bbox[3], east: bbox[2],
         });
-        setComputeProgress(20);
+        setComputeProgress(15);
 
-        const results = generateBestServerMap(grid, cells, params, buildings.length > 0 ? buildings : undefined);
+        // Fetch terrain tiles — bounds cover polygon + all cell locations
+        const cellLocations = cells.map((c) => ({ lat: c.latitude, lng: c.longitude }));
+        const terrainBounds = computeTerrainBounds(bbox as [number, number, number, number], cellLocations);
+        const elevationLookup = await getElevationLookup(terrainBounds);
+        setComputeProgress(25);
+
+        const results = generateBestServerMap(grid, cells, params, buildings.length > 0 ? buildings : undefined, elevationLookup);
         useMapInteractionStore.getState().addLayer({
           name: 'Best Server Map',
           moduleType: 'module1',
@@ -124,7 +206,7 @@ export function AnalysisPanel() {
         setIsComputing(false);
       }
     }, 50);
-  }, [polygon, cells, gridResolutionM, params, getAllBuildingsForBounds, setIsComputing, setComputeProgress]);
+  }, [polygon, cells, gridResolutionM, params, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress]);
 
   const runModule2 = useCallback(() => {
     if (!polygon || !targetPoint || !selectedSystem) return;
@@ -155,7 +237,20 @@ export function AnalysisPanel() {
           east: bbox[2] + bufferKm / (111 * Math.cos(bbox[3] * Math.PI / 180)),
         };
         const buildings = await getAllBuildingsForBounds(expandedBounds);
-        setComputeProgress(10);
+        setComputeProgress(8);
+
+        // Fetch terrain tiles — bounds cover expanded grid + target point
+        const turfPoly2 = turf.polygon(polygon.coordinates);
+        const bbox2 = turf.bbox(turfPoly2);
+        const terrainBounds = computeTerrainBounds(
+          bbox2 as [number, number, number, number],
+          undefined,
+          targetPoint,
+          undefined,
+          bufferKm + 1,
+        );
+        const elevationLookup = await getElevationLookup(terrainBounds);
+        setComputeProgress(15);
 
         // Async chunked sweep — yields between chunks so the UI stays responsive
         const results = await reversePositioningSweepAsync(
@@ -165,9 +260,11 @@ export function AnalysisPanel() {
           params,
           buildings.length > 0 ? buildings : undefined,
           (sweepPercent) => {
-            // Map sweep progress (0-100) into overall progress (10-100)
-            setComputeProgress(10 + Math.round(sweepPercent * 0.9));
+            // Map sweep progress (0-100) into overall progress (15-100)
+            setComputeProgress(15 + Math.round(sweepPercent * 0.85));
           },
+          100,
+          elevationLookup,
         );
         useMapInteractionStore.getState().addLayer({
           name: `Reverse (${activeTargetLabel})`,
@@ -183,7 +280,7 @@ export function AnalysisPanel() {
         setIsComputing(false);
       }
     }, 50);
-  }, [polygon, targetPoint, selectedSystem, gridResolutionM, environmentType, params, activeTargetLabel, getAllBuildingsForBounds, setIsComputing, setComputeProgress]);
+  }, [polygon, targetPoint, selectedSystem, gridResolutionM, environmentType, params, activeTargetLabel, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress]);
 
   // Check if Module 1 has been run (needed for Module 3)
   const { layers } = useMapInteractionStore();
@@ -207,14 +304,26 @@ export function AnalysisPanel() {
 
         // Get buildings from DB + session
         let buildings: Building[] = [];
+        let bbox: number[] = [0, 0, 0, 0];
         if (polygon) {
           const turfPoly = turf.polygon(polygon.coordinates);
-          const bbox = turf.bbox(turfPoly);
+          bbox = turf.bbox(turfPoly);
           buildings = await getAllBuildingsForBounds({
             south: bbox[1], west: bbox[0], north: bbox[3], east: bbox[2],
           });
         }
-        setComputeProgress(20);
+        setComputeProgress(15);
+
+        // Fetch terrain tiles — bounds cover polygon + all cells + target + deployment
+        const cellLocations = cells.map((c) => ({ lat: c.latitude, lng: c.longitude }));
+        const terrainBounds = computeTerrainBounds(
+          bbox as [number, number, number, number],
+          cellLocations,
+          targetPoint,
+          deploymentPoint,
+        );
+        const elevationLookup = await getElevationLookup(terrainBounds);
+        setComputeProgress(25);
 
         const gridResults = runComparisonFromModule1(
           module1Layer.results,
@@ -223,6 +332,7 @@ export function AnalysisPanel() {
           selectedSystem,
           params,
           buildings.length > 0 ? buildings : undefined,
+          elevationLookup,
         );
         setComputeProgress(80);
 
@@ -232,6 +342,8 @@ export function AnalysisPanel() {
           cells,
           selectedSystem,
           params,
+          buildings.length > 0 ? buildings : undefined,
+          elevationLookup,
         );
         setComputeProgress(90);
 
@@ -253,7 +365,7 @@ export function AnalysisPanel() {
         setIsComputing(false);
       }
     }, 50);
-  }, [targetPoint, deploymentPoint, selectedSystem, cells, params, activeTargetLabel, polygon, getAllBuildingsForBounds, setIsComputing, setComputeProgress]);
+  }, [targetPoint, deploymentPoint, selectedSystem, cells, params, activeTargetLabel, polygon, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress]);
 
   // Target status detail
   const targetDetail =
@@ -343,6 +455,11 @@ export function AnalysisPanel() {
                     ? `${sessionBuildings.length} loaded (used in analysis)`
                     : 'Checking DB...'
           }
+        />
+        <StatusRow
+          label="Terrain"
+          ok={terrainEnabled}
+          detail={terrainEnabled ? 'Enabled (auto-fetch on analysis)' : 'Disabled (enable in Terrain tab)'}
         />
       </div>
 

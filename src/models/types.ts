@@ -249,6 +249,29 @@ export interface BuildingLossResult {
   }>;
 }
 
+// --- Terrain / Elevation ---
+
+export interface ElevationPoint {
+  lat: number;
+  lng: number;
+  elevation_m: number;
+}
+
+export interface TerrainLossResult {
+  /** Total diffraction loss from terrain obstructions (dB) */
+  totalLoss_db: number;
+  /** Number of terrain obstructions above the LoS + Fresnel clearance */
+  obstructionCount: number;
+  /** True if path is clear of terrain obstructions */
+  isLoS: boolean;
+  /** The dominant (maximum) Fresnel parameter nu */
+  dominantNu: number;
+  /** Height of the dominant obstruction above LoS line (meters) */
+  dominantObstructionHeight_m: number;
+  /** Distance from TX to the dominant obstruction (meters) */
+  dominantObstructionDist_m: number;
+}
+
 // --- Color Profiles ---
 
 export interface ColorBand {

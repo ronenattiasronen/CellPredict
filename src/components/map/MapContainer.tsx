@@ -9,6 +9,7 @@ import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { MapClickHandler } from './MapClickHandler.js';
 import { BuildingLayer } from './BuildingLayer.js';
 import { MapBuildingFlyHandler } from './MapBuildingFlyHandler.js';
+import { TerrainOverlayLayer } from './TerrainOverlayLayer.js';
 
 // Default center: Tel Aviv, Israel
 const DEFAULT_CENTER: [number, number] = [32.075, 34.78];
@@ -30,6 +31,9 @@ export function MapContainer() {
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <ZoomControl position="bottomright" />
+
+      {/* Terrain overlay — OpenTopoMap contours/hillshading */}
+      <TerrainOverlayLayer />
 
       {/* Cell markers — always visible */}
       <CellMarkers />

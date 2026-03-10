@@ -15,7 +15,7 @@ import type {
   ComparisonConfig,
 } from '../../../models/types.js';
 import { findServingCell } from '../serving-cell/servingCellFinder.js';
-import { calculateReversePositioning } from '../reverse/reversePositioning.js';
+import { calculateReversePositioning, type ElevationLookupFn } from '../reverse/reversePositioning.js';
 import { applyDecisionRule } from './decisionRules.js';
 import { precomputeBuildingBBoxes } from '../../propagation/buildingLoss.js';
 
@@ -40,13 +40,15 @@ export function runComparisonAtPoint(
   cells: Cell[],
   system: SystemProfile,
   params: ComparisonParams,
+  buildings?: Building[],
+  elevationLookup?: ElevationLookupFn,
 ): GridPointResult {
   // Step 1: Find serving cell at target
   const servingResult = findServingCell(targetPoint, cells, {
     environmentType: params.environmentType,
     reliabilityPercent: params.reliabilityPercent,
     hm_m: params.hm_m,
-  });
+  }, buildings, undefined, elevationLookup);
 
   // Step 2: Calculate system RSS at target from deployment position
   const reverseResult = calculateReversePositioning(
@@ -58,6 +60,9 @@ export function runComparisonAtPoint(
       reliabilityPercent: params.reliabilityPercent,
       hm_m: params.hm_m,
     },
+    buildings,
+    undefined,
+    elevationLookup,
   );
 
   // Step 3: Apply decision rules
@@ -118,9 +123,11 @@ export function runComparisonSweep(
   cells: Cell[],
   system: SystemProfile,
   params: ComparisonParams,
+  buildings?: Building[],
+  elevationLookup?: ElevationLookupFn,
 ): GridPointResult[] {
   return grid.map((deploymentPoint) =>
-    runComparisonAtPoint(targetPoint, deploymentPoint, cells, system, params),
+    runComparisonAtPoint(targetPoint, deploymentPoint, cells, system, params, buildings, elevationLookup),
   );
 }
 
@@ -138,6 +145,7 @@ export function runComparisonSweep(
  * @param system - CSS system profile
  * @param params - Comparison parameters (environment, reliability, technology)
  * @param buildings - Optional buildings for line-of-sight loss
+ * @param elevationLookup - Optional elevation lookup for terrain diffraction loss
  * @returns Array of comparison results with decision outcomes at each grid point
  */
 export function runComparisonFromModule1(
@@ -147,6 +155,7 @@ export function runComparisonFromModule1(
   system: SystemProfile,
   params: ComparisonParams,
   buildings?: Building[],
+  elevationLookup?: ElevationLookupFn,
 ): GridPointResult[] {
   // Pre-compute building bounding boxes once for the entire comparison
   const bboxes = buildings && buildings.length > 0
@@ -173,6 +182,7 @@ export function runComparisonFromModule1(
       },
       buildings,
       bboxes,
+      elevationLookup,
     );
 
     // Build cell RSS values from Module 1 data (sorted strongest first)

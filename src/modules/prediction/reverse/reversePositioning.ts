@@ -16,8 +16,12 @@ import {
   precomputeBuildingBBoxes,
   type BuildingBBox,
 } from '../../propagation/buildingLoss.js';
+import { calculateTerrainLoss } from '../../propagation/terrainLoss.js';
 import { scoreConfidence } from '../../confidence/confidenceScorer.js';
 import { haversineDistance, bearing } from '../../../utils/geoUtils.js';
+
+/** Type alias for the elevation lookup function */
+export type ElevationLookupFn = (lat: number, lng: number) => number | null;
 
 export interface ReversePositioningParams {
   environmentType: EnvironmentType;
@@ -38,7 +42,8 @@ export function calculateReversePositioning(
   params: ReversePositioningParams,
   buildings?: Building[],
   buildingBBoxes?: Map<string, BuildingBBox>,
-): { rss_at_target_dbm: number; confidenceChecks: import('../../../models/types.js').ConfidenceCheck[]; buildingLoss_db: number } {
+  elevationLookup?: ElevationLookupFn,
+): { rss_at_target_dbm: number; confidenceChecks: import('../../../models/types.js').ConfidenceCheck[]; buildingLoss_db: number; terrainLoss_db: number } {
   const dist = haversineDistance(
     deploymentPoint.lat, deploymentPoint.lng,
     targetPoint.lat, targetPoint.lng,
@@ -63,6 +68,20 @@ export function calculateReversePositioning(
     buildingLoss_db = blResult.totalLoss_db;
   }
 
+  // Calculate terrain diffraction loss if elevation data is available
+  let terrainLoss_db = 0;
+  if (elevationLookup) {
+    const tlResult = calculateTerrainLoss(
+      deploymentPoint,
+      system.antenna_height_m,
+      targetPoint,
+      params.hm_m,
+      elevationLookup,
+      system.frequency_mhz,
+    );
+    terrainLoss_db = tlResult.totalLoss_db;
+  }
+
   const rssResult = calculateRSS({
     tx_power_dbm: system.tx_power_dbm,
     antenna_gain_dbi: system.antenna_gain_dbi,
@@ -77,12 +96,14 @@ export function calculateReversePositioning(
     sectorAzimuth: system.azimuth_deg ?? 0,
     beamwidth: system.beamwidth_deg,
     building_loss_db: buildingLoss_db,
+    terrain_loss_db: terrainLoss_db,
   });
 
   return {
     rss_at_target_dbm: rssResult.rss_dbm,
     confidenceChecks: rssResult.confidenceChecks,
     buildingLoss_db,
+    terrainLoss_db,
   };
 }
 
@@ -97,9 +118,10 @@ function processReverseGridPoint(
   params: ReversePositioningParams,
   buildings: Building[] | undefined,
   buildingBBoxes: Map<string, BuildingBBox> | undefined,
+  elevationLookup?: ElevationLookupFn,
 ): GridPointResult {
   const result = calculateReversePositioning(
-    deploymentPoint, targetPoint, system, params, buildings, buildingBBoxes,
+    deploymentPoint, targetPoint, system, params, buildings, buildingBBoxes, elevationLookup,
   );
   const summary = scoreConfidence(result.confidenceChecks);
   const confidenceNotes = result.confidenceChecks.map((c) => c.message);
@@ -107,6 +129,12 @@ function processReverseGridPoint(
   if (result.buildingLoss_db > 0) {
     confidenceNotes.push(
       `Path obstructed by buildings (${result.buildingLoss_db.toFixed(1)} dB loss)`,
+    );
+  }
+
+  if (result.terrainLoss_db > 0) {
+    confidenceNotes.push(
+      `Path obstructed by terrain (${result.terrainLoss_db.toFixed(1)} dB diffraction loss)`,
     );
   }
 
@@ -133,6 +161,7 @@ export function reversePositioningSweep(
   system: SystemProfile,
   params: ReversePositioningParams,
   buildings?: Building[],
+  elevationLookup?: ElevationLookupFn,
 ): GridPointResult[] {
   // Pre-compute building bounding boxes once for the entire sweep
   const bboxes = buildings && buildings.length > 0
@@ -140,7 +169,7 @@ export function reversePositioningSweep(
     : undefined;
 
   return grid.map((deploymentPoint) =>
-    processReverseGridPoint(deploymentPoint, targetPoint, system, params, buildings, bboxes),
+    processReverseGridPoint(deploymentPoint, targetPoint, system, params, buildings, bboxes, elevationLookup),
   );
 }
 
@@ -166,6 +195,7 @@ export async function reversePositioningSweepAsync(
   buildings?: Building[],
   onProgress?: (percent: number) => void,
   chunkSize: number = 100,
+  elevationLookup?: ElevationLookupFn,
 ): Promise<GridPointResult[]> {
   // Pre-compute building bounding boxes once for the entire sweep
   const bboxes = buildings && buildings.length > 0
@@ -181,7 +211,7 @@ export async function reversePositioningSweepAsync(
     // Process this chunk synchronously
     for (let j = i; j < end; j++) {
       results.push(
-        processReverseGridPoint(grid[j], targetPoint, system, params, buildings, bboxes),
+        processReverseGridPoint(grid[j], targetPoint, system, params, buildings, bboxes, elevationLookup),
       );
     }
 

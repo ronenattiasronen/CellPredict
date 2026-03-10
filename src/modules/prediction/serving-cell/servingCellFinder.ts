@@ -14,9 +14,13 @@ import type {
 } from '../../../models/types.js';
 import { calculateRSS } from '../../propagation/rssCalculator.js';
 import { calculateBuildingLoss, type BuildingBBox } from '../../propagation/buildingLoss.js';
+import { calculateTerrainLoss } from '../../propagation/terrainLoss.js';
 import { scoreConfidence } from '../../confidence/confidenceScorer.js';
 import { haversineDistance, bearing } from '../../../utils/geoUtils.js';
 import type { ConfidenceCheck } from '../../../models/types.js';
+
+/** Type alias for the elevation lookup function */
+export type ElevationLookupFn = (lat: number, lng: number) => number | null;
 
 export interface ServingCellParams {
   environmentType: EnvironmentType;
@@ -30,6 +34,7 @@ export interface ServingCellParams {
  *
  * @param buildings - Optional array of buildings for obstruction loss
  * @param buildingBBoxes - Optional pre-computed bounding boxes for spatial pre-filtering
+ * @param elevationLookup - Optional elevation lookup for terrain diffraction loss
  */
 export function findServingCell(
   point: GeoPoint,
@@ -37,6 +42,7 @@ export function findServingCell(
   params: ServingCellParams,
   buildings?: Building[],
   buildingBBoxes?: Map<string, BuildingBBox>,
+  elevationLookup?: ElevationLookupFn,
 ): GridPointResult {
   const { environmentType, reliabilityPercent, hm_m } = params;
 
@@ -47,6 +53,7 @@ export function findServingCell(
     distance_km: number;
     confidenceChecks: ConfidenceCheck[];
     buildingLoss_db: number;
+    terrainLoss_db: number;
   }
 
   const allResults: CellSectorRSS[] = [];
@@ -70,6 +77,20 @@ export function findServingCell(
       buildingLoss_db = blResult.totalLoss_db;
     }
 
+    // Calculate terrain diffraction loss once per cell (same tx→rx path)
+    let terrainLoss_db = 0;
+    if (elevationLookup) {
+      const tlResult = calculateTerrainLoss(
+        { lat: cell.latitude, lng: cell.longitude },
+        cell.antenna_height_m,
+        point,
+        hm_m,
+        elevationLookup,
+        cell.frequency_mhz,
+      );
+      terrainLoss_db = tlResult.totalLoss_db;
+    }
+
     for (const sector of cell.sectors) {
       const txPower = sector.tx_power_dbm ?? cell.tx_power_dbm;
       const frequency = sector.frequency_mhz ?? cell.frequency_mhz;
@@ -88,6 +109,7 @@ export function findServingCell(
         sectorAzimuth: sector.azimuth_deg,
         beamwidth: sector.beamwidth_deg,
         building_loss_db: buildingLoss_db,
+        terrain_loss_db: terrainLoss_db,
       });
 
       allResults.push({
@@ -97,6 +119,7 @@ export function findServingCell(
         distance_km: dist,
         confidenceChecks: rssResult.confidenceChecks,
         buildingLoss_db,
+        terrainLoss_db,
       });
     }
   }
@@ -133,6 +156,13 @@ export function findServingCell(
   if (best.buildingLoss_db > 0) {
     confidenceNotes.push(
       `Path obstructed by buildings (${best.buildingLoss_db.toFixed(1)} dB loss)`,
+    );
+  }
+
+  // Add terrain diffraction confidence notes
+  if (best.terrainLoss_db > 0) {
+    confidenceNotes.push(
+      `Path obstructed by terrain (${best.terrainLoss_db.toFixed(1)} dB diffraction loss)`,
     );
   }
 

@@ -2,7 +2,7 @@ import { openDB, type IDBPDatabase } from 'idb';
 import type { Cell, SystemProfile, PredictionSession, Scenario, Building } from '../models/types.js';
 
 const DB_NAME = 'cellpredict-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export interface BuildingTile {
   tileKey: string;  // e.g., "29.50_34.20"
@@ -20,6 +20,14 @@ export interface ImportMetadata {
   completedAt?: number;
 }
 
+export interface TerrainTile {
+  tileKey: string;           // "z/x/y" format, e.g. "15/19832/13476"
+  elevations: number[];      // Flat array, 256×256 = 65536 elevation values (meters)
+  bounds: { south: number; west: number; north: number; east: number };
+  zoom: number;
+  fetchedAt: number;
+}
+
 export interface CellPredictDB {
   cells: Cell[];
   systems: SystemProfile[];
@@ -27,6 +35,7 @@ export interface CellPredictDB {
   scenarios: Scenario[];
   building_tiles: BuildingTile[];
   import_metadata: ImportMetadata[];
+  terrain_tiles: TerrainTile[];
 }
 
 type StoreName = keyof CellPredictDB;
@@ -54,6 +63,11 @@ async function getDB(): Promise<IDBPDatabase> {
         }
         if (!db.objectStoreNames.contains('import_metadata')) {
           db.createObjectStore('import_metadata', { keyPath: 'key' });
+        }
+      }
+      if (oldVersion < 3) {
+        if (!db.objectStoreNames.contains('terrain_tiles')) {
+          db.createObjectStore('terrain_tiles', { keyPath: 'tileKey' });
         }
       }
     },
@@ -173,6 +187,32 @@ export const importMetadataStorage = {
   },
   put: (metadata: ImportMetadata) => put('import_metadata', metadata),
   clear: () => clearStore('import_metadata'),
+};
+
+export const terrainTileStorage = {
+  getAll: () => getAll<TerrainTile>('terrain_tiles'),
+  get: async (tileKey: string): Promise<TerrainTile | undefined> => {
+    const db = await getDB();
+    return db.get('terrain_tiles', tileKey) as Promise<TerrainTile | undefined>;
+  },
+  put: (tile: TerrainTile) => put('terrain_tiles', tile),
+  putAll: (tiles: TerrainTile[]) => putAll('terrain_tiles', tiles),
+  remove: (tileKey: string) => remove('terrain_tiles', tileKey),
+  clear: () => clearStore('terrain_tiles'),
+  getByKeys: async (keys: string[]): Promise<TerrainTile[]> => {
+    const db = await getDB();
+    const results: TerrainTile[] = [];
+    for (const key of keys) {
+      const tile = await db.get('terrain_tiles', key) as TerrainTile | undefined;
+      if (tile) results.push(tile);
+    }
+    return results;
+  },
+  getAllKeys: async (): Promise<string[]> => {
+    const db = await getDB();
+    const keys = await db.getAllKeys('terrain_tiles');
+    return keys as string[];
+  },
 };
 
 // --- Full DB operations ---
