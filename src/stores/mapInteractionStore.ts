@@ -5,12 +5,18 @@ import type {
   GridPointResult,
   AnalysisStatistics,
   TargetPoint,
+  DeploymentPoint,
   AnalysisLayer,
+  NamedPolygon,
 } from '../models/types.js';
 
 export type ClickMode = 'target' | 'deployment' | null;
 
 let _targetCounter = 0;
+let _deploymentCounter = 0;
+let _polygonCounter = 0;
+
+const POLYGON_COLORS = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'];
 
 function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -37,9 +43,30 @@ export interface MapInteractionState {
   deploymentPoint: GeoPoint | null;
   setDeploymentPoint: (point: GeoPoint | null) => void;
 
-  // Drawn polygon
+  // Multiple deployment points
+  deploymentPoints: DeploymentPoint[];
+  activeDeploymentId: string | null;
+  addDeploymentPoint: (point: GeoPoint) => string;
+  updateDeploymentPoint: (id: string, point: GeoPoint) => void;
+  removeDeploymentPoint: (id: string) => void;
+  setActiveDeploymentId: (id: string | null) => void;
+
+  // Visibility toggles
+  toggleTargetVisibility: (id: string) => void;
+  toggleDeploymentVisibility: (id: string) => void;
+
+  // Drawn polygon (backward-compat: synced to active polygon)
   polygon: GeoPolygon | null;
   setPolygon: (polygon: GeoPolygon | null) => void;
+
+  // Multiple polygons
+  polygons: NamedPolygon[];
+  activePolygonId: string | null;
+  addPolygon: (polygon: GeoPolygon, name?: string) => string;
+  removePolygon: (id: string) => void;
+  renamePolygon: (id: string, name: string) => void;
+  setActivePolygonId: (id: string | null) => void;
+  togglePolygonVisibility: (id: string) => void;
 
   // Drawing mode
   isDrawing: boolean;
@@ -101,7 +128,7 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
       const label = `T${_targetCounter}`;
       set({
         targetPoint: point,
-        targetPoints: [...state.targetPoints, { id, label, ...point }],
+        targetPoints: [...state.targetPoints, { id, label, ...point, visible: true }],
         activeTargetId: id,
       });
     }
@@ -115,7 +142,7 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
     _targetCounter++;
     const id = generateId('target');
     const label = `T${_targetCounter}`;
-    const newTarget: TargetPoint = { id, label, lat: point.lat, lng: point.lng };
+    const newTarget: TargetPoint = { id, label, lat: point.lat, lng: point.lng, visible: true };
     set((state) => ({
       targetPoints: [...state.targetPoints, newTarget],
       activeTargetId: id,
@@ -169,11 +196,200 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
 
   // --- Deployment ---
   deploymentPoint: null,
-  setDeploymentPoint: (point) => set({ deploymentPoint: point }),
+  setDeploymentPoint: (point) => {
+    if (point === null) {
+      set({ deploymentPoint: null });
+      return;
+    }
+    const state = get();
+    if (state.activeDeploymentId) {
+      // Update active deployment point
+      const updated = state.deploymentPoints.map((d) =>
+        d.id === state.activeDeploymentId
+          ? { ...d, lat: point.lat, lng: point.lng }
+          : d,
+      );
+      set({ deploymentPoint: point, deploymentPoints: updated });
+    } else {
+      // No active deployment — add a new one
+      _deploymentCounter++;
+      const id = generateId('deploy');
+      const label = `D${_deploymentCounter}`;
+      set({
+        deploymentPoint: point,
+        deploymentPoints: [
+          ...state.deploymentPoints,
+          { id, label, lat: point.lat, lng: point.lng, visible: true },
+        ],
+        activeDeploymentId: id,
+      });
+    }
+  },
 
-  // --- Polygon ---
+  // --- Multiple deployment points ---
+  deploymentPoints: [],
+  activeDeploymentId: null,
+
+  addDeploymentPoint: (point) => {
+    _deploymentCounter++;
+    const id = generateId('deploy');
+    const label = `D${_deploymentCounter}`;
+    const newDp: DeploymentPoint = { id, label, lat: point.lat, lng: point.lng, visible: true };
+    set((state) => ({
+      deploymentPoints: [...state.deploymentPoints, newDp],
+      activeDeploymentId: id,
+      deploymentPoint: { lat: point.lat, lng: point.lng },
+    }));
+    return id;
+  },
+
+  updateDeploymentPoint: (id, point) =>
+    set((state) => {
+      const updated = state.deploymentPoints.map((d) =>
+        d.id === id ? { ...d, lat: point.lat, lng: point.lng } : d,
+      );
+      const isActive = state.activeDeploymentId === id;
+      return {
+        deploymentPoints: updated,
+        ...(isActive ? { deploymentPoint: { lat: point.lat, lng: point.lng } } : {}),
+      };
+    }),
+
+  removeDeploymentPoint: (id) =>
+    set((state) => {
+      const remaining = state.deploymentPoints.filter((d) => d.id !== id);
+      let newActiveId = state.activeDeploymentId;
+      let newDeploymentPoint = state.deploymentPoint;
+
+      if (state.activeDeploymentId === id) {
+        const fallback =
+          remaining.length > 0 ? remaining[remaining.length - 1] : null;
+        newActiveId = fallback?.id ?? null;
+        newDeploymentPoint = fallback
+          ? { lat: fallback.lat, lng: fallback.lng }
+          : null;
+      }
+
+      return {
+        deploymentPoints: remaining,
+        activeDeploymentId: newActiveId,
+        deploymentPoint: newDeploymentPoint,
+      };
+    }),
+
+  setActiveDeploymentId: (id) =>
+    set((state) => {
+      const dp = state.deploymentPoints.find((d) => d.id === id);
+      return {
+        activeDeploymentId: id,
+        deploymentPoint: dp ? { lat: dp.lat, lng: dp.lng } : null,
+      };
+    }),
+
+  // --- Visibility toggles ---
+  toggleTargetVisibility: (id) =>
+    set((state) => ({
+      targetPoints: state.targetPoints.map((t) =>
+        t.id === id ? { ...t, visible: !t.visible } : t,
+      ),
+    })),
+
+  toggleDeploymentVisibility: (id) =>
+    set((state) => ({
+      deploymentPoints: state.deploymentPoints.map((d) =>
+        d.id === id ? { ...d, visible: !d.visible } : d,
+      ),
+    })),
+
+  togglePolygonVisibility: (id) =>
+    set((state) => ({
+      polygons: state.polygons.map((p) =>
+        p.id === id ? { ...p, visible: !p.visible } : p,
+      ),
+    })),
+
+  // --- Polygon (backward-compat: synced to active polygon) ---
   polygon: null,
-  setPolygon: (polygon) => set({ polygon }),
+  setPolygon: (polygon) => {
+    if (polygon === null) {
+      set({ polygon: null, activePolygonId: null });
+      return;
+    }
+    const state = get();
+    if (state.activePolygonId) {
+      // Update the active polygon's GeoPolygon
+      const updated = state.polygons.map((p) =>
+        p.id === state.activePolygonId ? { ...p, polygon } : p,
+      );
+      set({ polygon, polygons: updated });
+    } else {
+      // No active polygon — create one
+      _polygonCounter++;
+      const id = generateId('polygon');
+      const name = `Area ${_polygonCounter}`;
+      const color = POLYGON_COLORS[(_polygonCounter - 1) % POLYGON_COLORS.length];
+      const newPolygon: NamedPolygon = { id, name, polygon, color, visible: true };
+      set({
+        polygon,
+        polygons: [...state.polygons, newPolygon],
+        activePolygonId: id,
+      });
+    }
+  },
+
+  // --- Multiple polygons ---
+  polygons: [],
+  activePolygonId: null,
+
+  addPolygon: (polygon, name?) => {
+    _polygonCounter++;
+    const id = generateId('polygon');
+    const autoName = name ?? `Area ${_polygonCounter}`;
+    const color = POLYGON_COLORS[(_polygonCounter - 1) % POLYGON_COLORS.length];
+    const newPolygon: NamedPolygon = { id, name: autoName, polygon, color, visible: true };
+    set((state) => ({
+      polygons: [...state.polygons, newPolygon],
+      activePolygonId: id,
+      polygon, // backward-compat: sync to active
+    }));
+    return id;
+  },
+
+  removePolygon: (id) =>
+    set((state) => {
+      const remaining = state.polygons.filter((p) => p.id !== id);
+      let newActiveId = state.activePolygonId;
+      let newPolygon = state.polygon;
+
+      if (state.activePolygonId === id) {
+        const fallback =
+          remaining.length > 0 ? remaining[remaining.length - 1] : null;
+        newActiveId = fallback?.id ?? null;
+        newPolygon = fallback?.polygon ?? null;
+      }
+
+      return {
+        polygons: remaining,
+        activePolygonId: newActiveId,
+        polygon: newPolygon,
+      };
+    }),
+
+  renamePolygon: (id, name) =>
+    set((state) => ({
+      polygons: state.polygons.map((p) =>
+        p.id === id ? { ...p, name } : p,
+      ),
+    })),
+
+  setActivePolygonId: (id) =>
+    set((state) => {
+      const poly = state.polygons.find((p) => p.id === id);
+      return {
+        activePolygonId: id,
+        polygon: poly?.polygon ?? null,
+      };
+    }),
 
   // --- Drawing ---
   isDrawing: false,
@@ -267,13 +483,19 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
   // --- Clear all ---
   clearAll: () => {
     _targetCounter = 0;
+    _deploymentCounter = 0;
+    _polygonCounter = 0;
     set({
       clickMode: null,
       targetPoint: null,
       targetPoints: [],
       activeTargetId: null,
       deploymentPoint: null,
+      deploymentPoints: [],
+      activeDeploymentId: null,
       polygon: null,
+      polygons: [],
+      activePolygonId: null,
       isDrawing: false,
       heatmapResults: [],
       selectedGridPoint: null,

@@ -40,7 +40,7 @@ function findNearestGridPoint(
 }
 
 export function MapClickHandler() {
-  const { clickMode, isDrawing, setDeploymentPoint, setClickMode } =
+  const { clickMode, isDrawing, setClickMode } =
     useMapInteractionStore();
   const gridResolution = useUISettingsStore((s) => s.gridResolutionM);
 
@@ -52,7 +52,7 @@ export function MapClickHandler() {
         useMapInteractionStore.getState().addTargetPoint({ lat: e.latlng.lat, lng: e.latlng.lng });
         setClickMode(null);
       } else if (clickMode === 'deployment') {
-        setDeploymentPoint({ lat: e.latlng.lat, lng: e.latlng.lng });
+        useMapInteractionStore.getState().addDeploymentPoint({ lat: e.latlng.lat, lng: e.latlng.lng });
         setClickMode(null);
       } else {
         // Default: select nearest grid point

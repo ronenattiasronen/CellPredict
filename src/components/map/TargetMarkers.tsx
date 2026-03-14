@@ -1,6 +1,9 @@
 import { Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
+import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
+import { formatCoordinate } from '../../utils/coordinateConverter.js';
+import { CoordinateEditor } from '../panels/CoordinateEditor.js';
 import type { TargetPoint } from '../../models/types.js';
 
 function createTargetIcon(label: string, isActive: boolean): L.DivIcon {
@@ -45,6 +48,8 @@ function SingleTargetMarker({
   isActive: boolean;
 }) {
   const icon = createTargetIcon(target.label, isActive);
+  const coordFormat = useUISettingsStore((s) => s.coordinateFormat);
+  const formattedCoords = formatCoordinate(target.lat, target.lng, coordFormat);
 
   return (
     <Marker
@@ -72,8 +77,17 @@ function SingleTargetMarker({
             {target.label}
             {isActive ? ' (active)' : ''}
           </div>
-          <div>Lat: {target.lat.toFixed(6)}</div>
-          <div>Lng: {target.lng.toFixed(6)}</div>
+          <div className="font-mono text-[10px] text-slate-600 mb-1">{formattedCoords}</div>
+          <CoordinateEditor
+            lat={target.lat}
+            lng={target.lng}
+            onUpdate={(lat, lng) => {
+              useMapInteractionStore
+                .getState()
+                .updateTargetPoint(target.id, { lat, lng });
+            }}
+            label="Target"
+          />
           <button
             className="mt-1 text-red-500 hover:text-red-700 text-[10px] underline"
             onClick={(e) => {
@@ -97,9 +111,11 @@ export function TargetMarkers() {
 
   if (targetPoints.length === 0) return null;
 
+  const visibleTargets = targetPoints.filter((t) => t.visible !== false);
+
   return (
     <>
-      {targetPoints.map((target) => (
+      {visibleTargets.map((target) => (
         <SingleTargetMarker
           key={target.id}
           target={target}

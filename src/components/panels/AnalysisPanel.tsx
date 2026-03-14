@@ -19,24 +19,31 @@ import { useTerrainStore } from '../../stores/terrainStore.js';
 import { getElevationsForAnalysis, getCachedTerrainTileCount } from '../../services/elevationDbService.js';
 import type { ElevationLookupFn } from '../../services/elevationDbService.js';
 import { CoordinateEditor } from './CoordinateEditor.js';
+import { formatCoordinate } from '../../utils/coordinateConverter.js';
 
 export function AnalysisPanel() {
   const cells = useCellStore(useShallow((s) => s.filteredCells()));
   const selectedSystem = useSystemStore((s) => s.selectedSystem());
-  const { environmentType, reliabilityPercent, gridResolutionM, hm_m, comparisonConfig } =
+  const { environmentType, reliabilityPercent, gridResolutionM, hm_m, comparisonConfig, coordinateFormat } =
     useUISettingsStore();
 
   const {
     polygon,
+    polygons,
+    activePolygonId,
     targetPoint,
     targetPoints,
     activeTargetId,
     deploymentPoint,
+    deploymentPoints,
+    activeDeploymentId,
     isComputing,
     computeProgress,
     setIsComputing,
     setComputeProgress,
   } = useMapInteractionStore();
+
+  const activePolygon = polygons.find((p) => p.id === activePolygonId);
 
   const sessionBuildings = useBuildingStore((s) => s.buildings);
   const terrainEnabled = useTerrainStore((s) => s.terrainEnabled);
@@ -47,6 +54,7 @@ export function AnalysisPanel() {
   const [showTargetCoordEditor, setShowTargetCoordEditor] = useState(false);
   const [showDeployCoordEditor, setShowDeployCoordEditor] = useState(false);
   const [dbBuildingCount, setDbBuildingCount] = useState<number | null>(null);
+  const [module2HeatmapMode, setModule2HeatmapMode] = useState<'expanded' | 'polygon'>('expanded');
 
   // Proactive check: on mount, query IndexedDB to see if building tiles exist
   useEffect(() => {
@@ -194,60 +202,74 @@ export function AnalysisPanel() {
 
         const results = generateBestServerMap(grid, cells, params, buildings.length > 0 ? buildings : undefined, elevationLookup);
         useMapInteractionStore.getState().addLayer({
-          name: 'Best Server Map',
+          name: activePolygon ? `Best Server (${activePolygon.name})` : 'Best Server Map',
           moduleType: 'module1',
           results,
           stats: null,
           visible: true,
           createdAt: Date.now(),
+          polygonId: activePolygonId ?? undefined,
         });
         setComputeProgress(100);
       } finally {
         setIsComputing(false);
       }
     }, 50);
-  }, [polygon, cells, gridResolutionM, params, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress]);
+  }, [polygon, cells, gridResolutionM, params, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress, activePolygonId, activePolygon]);
 
   const runModule2 = useCallback(() => {
     if (!polygon || !targetPoint || !selectedSystem) return;
     setIsComputing(true);
     setComputeProgress(0);
 
+    const usePolygonGrid = module2HeatmapMode === 'polygon';
+
     setTimeout(async () => {
       try {
-        const bufferKm = estimateMaxRange({
-          tx_power_dbm: selectedSystem.tx_power_dbm,
-          antenna_gain_dbi: selectedSystem.antenna_gain_dbi,
-          frequency_mhz: selectedSystem.frequency_mhz,
-          sensitivity_dbm: selectedSystem.sensitivity_dbm,
-          environmentType,
-          additional_losses_db: selectedSystem.additional_losses_db,
-          antenna_height_m: selectedSystem.antenna_height_m,
-        });
-        const grid = generateExpandedGrid(polygon, gridResolutionM, bufferKm);
-        setComputeProgress(5);
+        let grid: Array<{ lat: number; lng: number }>;
+        let buildingBounds: { south: number; west: number; north: number; east: number };
+        let terrainBufferKm: number;
 
-        // Calculate expanded bounds for building query
         const turfPoly = turf.polygon(polygon.coordinates);
         const bbox = turf.bbox(turfPoly);
-        const expandedBounds = {
-          south: bbox[1] - bufferKm / 111,
-          west: bbox[0] - bufferKm / (111 * Math.cos(bbox[1] * Math.PI / 180)),
-          north: bbox[3] + bufferKm / 111,
-          east: bbox[2] + bufferKm / (111 * Math.cos(bbox[3] * Math.PI / 180)),
-        };
-        const buildings = await getAllBuildingsForBounds(expandedBounds);
+
+        if (usePolygonGrid) {
+          grid = generateGrid(polygon, gridResolutionM);
+          buildingBounds = {
+            south: bbox[1], west: bbox[0], north: bbox[3], east: bbox[2],
+          };
+          terrainBufferKm = 1;
+        } else {
+          const bufferKm = estimateMaxRange({
+            tx_power_dbm: selectedSystem.tx_power_dbm,
+            antenna_gain_dbi: selectedSystem.antenna_gain_dbi,
+            frequency_mhz: selectedSystem.frequency_mhz,
+            sensitivity_dbm: selectedSystem.sensitivity_dbm,
+            environmentType,
+            additional_losses_db: selectedSystem.additional_losses_db,
+            antenna_height_m: selectedSystem.antenna_height_m,
+          });
+          grid = generateExpandedGrid(polygon, gridResolutionM, bufferKm);
+          buildingBounds = {
+            south: bbox[1] - bufferKm / 111,
+            west: bbox[0] - bufferKm / (111 * Math.cos(bbox[1] * Math.PI / 180)),
+            north: bbox[3] + bufferKm / 111,
+            east: bbox[2] + bufferKm / (111 * Math.cos(bbox[3] * Math.PI / 180)),
+          };
+          terrainBufferKm = bufferKm + 1;
+        }
+        setComputeProgress(5);
+
+        const buildings = await getAllBuildingsForBounds(buildingBounds);
         setComputeProgress(8);
 
-        // Fetch terrain tiles — bounds cover expanded grid + target point
-        const turfPoly2 = turf.polygon(polygon.coordinates);
-        const bbox2 = turf.bbox(turfPoly2);
+        // Fetch terrain tiles
         const terrainBounds = computeTerrainBounds(
-          bbox2 as [number, number, number, number],
+          bbox as [number, number, number, number],
           undefined,
           targetPoint,
           undefined,
-          bufferKm + 1,
+          terrainBufferKm,
         );
         const elevationLookup = await getElevationLookup(terrainBounds);
         setComputeProgress(15);
@@ -274,13 +296,15 @@ export function AnalysisPanel() {
           visible: true,
           createdAt: Date.now(),
           targetLabel: activeTargetLabel,
+          polygonId: activePolygonId ?? undefined,
+          clipToPolygon: usePolygonGrid,
         });
         setComputeProgress(100);
       } finally {
         setIsComputing(false);
       }
     }, 50);
-  }, [polygon, targetPoint, selectedSystem, gridResolutionM, environmentType, params, activeTargetLabel, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress]);
+  }, [polygon, targetPoint, selectedSystem, gridResolutionM, environmentType, params, activeTargetLabel, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress, activePolygonId, module2HeatmapMode]);
 
   // Check if Module 1 has been run (needed for Module 3)
   const { layers } = useMapInteractionStore();
@@ -357,6 +381,7 @@ export function AnalysisPanel() {
           visible: true,
           createdAt: Date.now(),
           targetLabel: activeTargetLabel,
+          polygonId: activePolygonId ?? undefined,
         });
 
         storeState.setSelectedGridPoint(targetResult);
@@ -365,14 +390,14 @@ export function AnalysisPanel() {
         setIsComputing(false);
       }
     }, 50);
-  }, [targetPoint, deploymentPoint, selectedSystem, cells, params, activeTargetLabel, polygon, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress]);
+  }, [targetPoint, deploymentPoint, selectedSystem, cells, params, activeTargetLabel, polygon, getAllBuildingsForBounds, computeTerrainBounds, getElevationLookup, setIsComputing, setComputeProgress, activePolygonId]);
 
   // Target status detail
   const targetDetail =
     targetPoints.length === 0
       ? 'Not placed'
       : targetPoints.length === 1
-        ? `${targetPoints[0].label}: ${targetPoints[0].lat.toFixed(4)}, ${targetPoints[0].lng.toFixed(4)}`
+        ? `${targetPoints[0].label}: ${formatCoordinate(targetPoints[0].lat, targetPoints[0].lng, coordinateFormat)}`
         : `${targetPoints.length} targets, ${activeTargetLabel} active`;
 
   return (
@@ -383,7 +408,17 @@ export function AnalysisPanel() {
       <div className="space-y-1 text-xs">
         <StatusRow label="Cells" ok={cells.length > 0} detail={`${cells.length} loaded`} />
         <StatusRow label="System" ok={!!selectedSystem} detail={selectedSystem?.name ?? 'Not selected'} />
-        <StatusRow label="Polygon" ok={!!polygon} detail={polygon ? 'Drawn' : 'Not drawn'} />
+        <StatusRow
+          label="Polygon"
+          ok={!!polygon}
+          detail={
+            polygons.length === 0
+              ? 'Not drawn'
+              : activePolygon
+                ? `${activePolygon.name}${polygons.length > 1 ? ` (${polygons.length} total)` : ''}`
+                : 'Not drawn'
+          }
+        />
 
         {/* Target with coordinate editor */}
         <div>
@@ -416,7 +451,7 @@ export function AnalysisPanel() {
         {/* Deployment with coordinate editor */}
         <div>
           <div className="flex items-center gap-1">
-            <StatusRow label="Deploy" ok={!!deploymentPoint} detail={deploymentPoint ? `${deploymentPoint.lat.toFixed(4)}, ${deploymentPoint.lng.toFixed(4)}` : 'Not placed'} />
+            <StatusRow label="Deploy" ok={!!deploymentPoint} detail={deploymentPoint ? formatCoordinate(deploymentPoint.lat, deploymentPoint.lng, coordinateFormat) : 'Not placed'} />
             {deploymentPoint && (
               <button
                 className="text-[10px] text-blue-500 hover:text-blue-700 shrink-0"
@@ -463,6 +498,28 @@ export function AnalysisPanel() {
         />
       </div>
 
+      {/* Polygon selector — shown when polygons exist */}
+      {polygons.length > 0 && (
+        <div className="space-y-1">
+          <label className="text-xs text-slate-500">Active Polygon</label>
+          <select
+            className="w-full text-xs rounded border border-slate-200 px-2 py-1"
+            value={activePolygonId ?? ''}
+            onChange={(e) =>
+              useMapInteractionStore
+                .getState()
+                .setActivePolygonId(e.target.value)
+            }
+          >
+            {polygons.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Target selector — shown when multiple targets exist */}
       {targetPoints.length > 1 && (
         <div className="space-y-1">
@@ -478,7 +535,29 @@ export function AnalysisPanel() {
           >
             {targetPoints.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.label} ({t.lat.toFixed(4)}, {t.lng.toFixed(4)})
+                {t.label} ({formatCoordinate(t.lat, t.lng, coordinateFormat)})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {/* Deployment selector — shown when multiple deployment points exist */}
+      {deploymentPoints.length > 1 && (
+        <div className="space-y-1">
+          <label className="text-xs text-slate-500">Active Deployment</label>
+          <select
+            className="w-full text-xs rounded border border-slate-200 px-2 py-1"
+            value={activeDeploymentId ?? ''}
+            onChange={(e) =>
+              useMapInteractionStore
+                .getState()
+                .setActiveDeploymentId(e.target.value)
+            }
+          >
+            {deploymentPoints.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label} ({formatCoordinate(d.lat, d.lng, coordinateFormat)})
               </option>
             ))}
           </select>
@@ -511,6 +590,25 @@ export function AnalysisPanel() {
             Module 1: Best Server Map
           </button>
         </Tooltip>
+
+        {/* Module 2 heatmap area toggle */}
+        <div className="flex items-center gap-2 text-[10px] text-slate-500">
+          <span>Heatmap Area:</span>
+          <button
+            className={`px-2 py-0.5 rounded ${module2HeatmapMode === 'expanded' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+            onClick={() => setModule2HeatmapMode('expanded')}
+            type="button"
+          >
+            Expanded
+          </button>
+          <button
+            className={`px-2 py-0.5 rounded ${module2HeatmapMode === 'polygon' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+            onClick={() => setModule2HeatmapMode('polygon')}
+            type="button"
+          >
+            Within Polygon
+          </button>
+        </div>
 
         <Tooltip content="Find optimal deployment positions via reverse analysis" position="left">
           <button

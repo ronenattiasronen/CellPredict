@@ -31,8 +31,8 @@ describe('exportCellsCSV', () => {
     expect(lines[0]).toContain('cell_id');
     expect(lines[0]).toContain('sector1_id');
     expect(lines[0]).toContain('sector3_vbeamwidth');
-    // Should have 26 columns
-    expect(lines[0].split(',').length).toBe(26);
+    // Should have 27 columns (including elevation_m)
+    expect(lines[0].split(',').length).toBe(27);
   });
 
   it('exports a single cell correctly', () => {
@@ -53,17 +53,17 @@ describe('exportCellsCSV', () => {
   it('flattens sectors into columns', () => {
     const csv = exportCellsCSV([SAMPLE_CELL]);
     const values = csv.split('\n')[1].split(',');
-    // sector1
-    expect(values[14]).toBe('TEST-001-S1');
-    expect(values[15]).toBe('0');
-    expect(values[16]).toBe('65');
-    expect(values[17]).toBe('7');
+    // sector1 (shifted +1 due to elevation_m column)
+    expect(values[15]).toBe('TEST-001-S1');
+    expect(values[16]).toBe('0');
+    expect(values[17]).toBe('65');
+    expect(values[18]).toBe('7');
     // sector2
-    expect(values[18]).toBe('TEST-001-S2');
-    expect(values[19]).toBe('120');
+    expect(values[19]).toBe('TEST-001-S2');
+    expect(values[20]).toBe('120');
     // sector3
-    expect(values[22]).toBe('TEST-001-S3');
-    expect(values[23]).toBe('240');
+    expect(values[23]).toBe('TEST-001-S3');
+    expect(values[24]).toBe('240');
   });
 
   it('handles cells with fewer than 3 sectors', () => {
@@ -75,9 +75,9 @@ describe('exportCellsCSV', () => {
     };
     const csv = exportCellsCSV([cell]);
     const values = csv.split('\n')[1].split(',');
-    expect(values[14]).toBe('S1');
-    expect(values[18]).toBe(''); // sector2 empty
-    expect(values[22]).toBe(''); // sector3 empty
+    expect(values[15]).toBe('S1');
+    expect(values[19]).toBe(''); // sector2 empty
+    expect(values[23]).toBe(''); // sector3 empty
   });
 
   it('exports multiple cells', () => {

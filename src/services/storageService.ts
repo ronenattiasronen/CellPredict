@@ -1,8 +1,8 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { Cell, SystemProfile, PredictionSession, Scenario, Building } from '../models/types.js';
+import type { Cell, SystemProfile, PredictionSession, Scenario, Building, Project } from '../models/types.js';
 
 const DB_NAME = 'cellpredict-db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export interface BuildingTile {
   tileKey: string;  // e.g., "29.50_34.20"
@@ -36,11 +36,12 @@ export interface CellPredictDB {
   building_tiles: BuildingTile[];
   import_metadata: ImportMetadata[];
   terrain_tiles: TerrainTile[];
+  projects: Project[];
 }
 
 type StoreName = keyof CellPredictDB;
 
-async function getDB(): Promise<IDBPDatabase> {
+export async function getDB(): Promise<IDBPDatabase> {
   return openDB(DB_NAME, DB_VERSION, {
     upgrade(db, oldVersion) {
       if (oldVersion < 1) {
@@ -68,6 +69,11 @@ async function getDB(): Promise<IDBPDatabase> {
       if (oldVersion < 3) {
         if (!db.objectStoreNames.contains('terrain_tiles')) {
           db.createObjectStore('terrain_tiles', { keyPath: 'tileKey' });
+        }
+      }
+      if (oldVersion < 4) {
+        if (!db.objectStoreNames.contains('projects')) {
+          db.createObjectStore('projects', { keyPath: 'project_id' });
         }
       }
     },
@@ -213,6 +219,13 @@ export const terrainTileStorage = {
     const keys = await db.getAllKeys('terrain_tiles');
     return keys as string[];
   },
+};
+
+export const projectStorage = {
+  getAll: () => getAll<Project>('projects'),
+  put: (project: Project) => put('projects', project),
+  remove: (projectId: string) => remove('projects', projectId),
+  clear: () => clearStore('projects'),
 };
 
 // --- Full DB operations ---

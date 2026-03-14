@@ -2,7 +2,9 @@ import { useState, useRef, useEffect } from 'react';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { Tooltip } from '../ui/Tooltip.js';
-import type { AnalysisLayer, EnvironmentType, HeatmapProfile, ReliabilityLevel } from '../../models/types.js';
+import { COORD_FORMATS, formatCoordinate } from '../../utils/coordinateConverter.js';
+import type { CoordFormat } from '../../utils/coordinateConverter.js';
+import type { AnalysisLayer, EnvironmentType, HeatmapProfile, ReliabilityLevel, TargetPoint, DeploymentPoint, NamedPolygon } from '../../models/types.js';
 
 const ENV_OPTIONS: { value: EnvironmentType; label: string }[] = [
   { value: 'dense_urban', label: 'Dense Urban' },
@@ -32,14 +34,16 @@ export function MapToolbar() {
     environmentType,
     reliabilityPercent,
     heatmapProfile,
+    coordinateFormat,
     toggleSectors,
     toggleConfidenceBadges,
     setEnvironmentType,
     setReliabilityPercent,
     setHeatmapProfile,
+    setCoordinateFormat,
   } = useUISettingsStore();
 
-  const { isDrawing, setIsDrawing, setPolygon, clickMode, setClickMode } =
+  const { isDrawing, setIsDrawing, clickMode, setClickMode, activePolygonId, removePolygon } =
     useMapInteractionStore();
 
   // Layers dropdown state
@@ -48,6 +52,16 @@ export function MapToolbar() {
   const layers = useMapInteractionStore((s) => s.layers);
   const activeLayerId = useMapInteractionStore((s) => s.activeLayerId);
   const visibleCount = layers.filter((l) => l.visible).length;
+
+  // Points dropdown state
+  const [showPointsPanel, setShowPointsPanel] = useState(false);
+  const pointsPanelRef = useRef<HTMLDivElement>(null);
+  const targetPoints = useMapInteractionStore((s) => s.targetPoints);
+  const activeTargetId = useMapInteractionStore((s) => s.activeTargetId);
+  const deploymentPoints = useMapInteractionStore((s) => s.deploymentPoints);
+  const activeDeploymentId = useMapInteractionStore((s) => s.activeDeploymentId);
+  const polygons = useMapInteractionStore((s) => s.polygons);
+  const pointsTotalCount = targetPoints.length + deploymentPoints.length + polygons.length;
 
   // Close layer panel on outside click
   useEffect(() => {
@@ -64,6 +78,22 @@ export function MapToolbar() {
       return () => document.removeEventListener('mousedown', handleClickOutside);
     }
   }, [showLayerPanel]);
+
+  // Close points panel on outside click
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (
+        pointsPanelRef.current &&
+        !pointsPanelRef.current.contains(e.target as Node)
+      ) {
+        setShowPointsPanel(false);
+      }
+    }
+    if (showPointsPanel) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [showPointsPanel]);
 
   return (
     <div className="flex items-center gap-2 text-xs">
@@ -84,9 +114,12 @@ export function MapToolbar() {
         </ToolbarButton>
         <ToolbarButton
           onClick={() => {
-            setPolygon(null);
+            if (activePolygonId) {
+              removePolygon(activePolygonId);
+            }
           }}
-          tooltip="Remove drawn polygon from the map"
+          tooltip="Remove active polygon from the map"
+          disabled={!activePolygonId}
         >
           Clear
         </ToolbarButton>
@@ -174,6 +207,89 @@ export function MapToolbar() {
           )}
         </div>
 
+        {/* Points dropdown */}
+        <div className="relative" ref={pointsPanelRef}>
+          <ToolbarButton
+            active={showPointsPanel}
+            onClick={() => setShowPointsPanel(!showPointsPanel)}
+            tooltip="View and manage target points, deployments, and polygons"
+          >
+            Points{pointsTotalCount > 0 ? ` (${pointsTotalCount})` : ''}
+          </ToolbarButton>
+
+          {showPointsPanel && (
+            <div className="absolute top-full right-0 mt-1 bg-slate-800 border border-slate-600 rounded shadow-lg z-50 min-w-64">
+              {/* Targets section */}
+              <div className="px-3 py-1.5 border-b border-slate-600">
+                <span className="text-xs font-medium text-slate-300">
+                  Targets ({targetPoints.length})
+                </span>
+              </div>
+              {targetPoints.length === 0 ? (
+                <div className="px-3 py-2 text-[10px] text-slate-500 border-b border-slate-600">
+                  No targets placed.
+                </div>
+              ) : (
+                <div className="max-h-32 overflow-y-auto border-b border-slate-600">
+                  {targetPoints.map((t) => (
+                    <TargetRow
+                      key={t.id}
+                      target={t}
+                      isActive={t.id === activeTargetId}
+                      coordinateFormat={coordinateFormat}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Deployments section */}
+              <div className="px-3 py-1.5 border-b border-slate-600">
+                <span className="text-xs font-medium text-slate-300">
+                  Deployments ({deploymentPoints.length})
+                </span>
+              </div>
+              {deploymentPoints.length === 0 ? (
+                <div className="px-3 py-2 text-[10px] text-slate-500 border-b border-slate-600">
+                  No deployments placed.
+                </div>
+              ) : (
+                <div className="max-h-32 overflow-y-auto border-b border-slate-600">
+                  {deploymentPoints.map((d) => (
+                    <DeploymentRow
+                      key={d.id}
+                      deployment={d}
+                      isActive={d.id === activeDeploymentId}
+                      coordinateFormat={coordinateFormat}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Polygons section */}
+              <div className="px-3 py-1.5 border-b border-slate-600">
+                <span className="text-xs font-medium text-slate-300">
+                  Polygons ({polygons.length})
+                </span>
+              </div>
+              {polygons.length === 0 ? (
+                <div className="px-3 py-2 text-[10px] text-slate-500">
+                  No polygons drawn.
+                </div>
+              ) : (
+                <div className="max-h-32 overflow-y-auto">
+                  {polygons.map((p) => (
+                    <PolygonRow
+                      key={p.id}
+                      polygon={p}
+                      isActive={p.id === activePolygonId}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         <ToolbarToggle
           active={showConfidenceBadges}
           onClick={toggleConfidenceBadges}
@@ -185,6 +301,12 @@ export function MapToolbar() {
 
       {/* Selectors */}
       <div className="flex items-center gap-1">
+        <ToolbarSelect
+          value={coordinateFormat}
+          options={COORD_FORMATS.map((f) => ({ value: f.value, label: f.value }))}
+          onChange={(v) => setCoordinateFormat(v as CoordFormat)}
+          tooltip="Coordinate display format (applies globally)"
+        />
         <ToolbarSelect
           value={environmentType}
           options={ENV_OPTIONS}
@@ -270,25 +392,194 @@ function LayerRow({
   );
 }
 
+function TargetRow({
+  target,
+  isActive,
+  coordinateFormat,
+}: {
+  target: TargetPoint;
+  isActive: boolean;
+  coordinateFormat: CoordFormat;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs hover:bg-slate-700 cursor-pointer
+        ${isActive ? 'bg-slate-700' : ''}`}
+      onClick={() =>
+        useMapInteractionStore.getState().setActiveTargetId(target.id)
+      }
+    >
+      {/* Visibility toggle */}
+      <Tooltip content={target.visible ? 'Hide target' : 'Show target'} position="right">
+        <button
+          className={`w-4 h-4 flex items-center justify-center rounded text-[10px] shrink-0
+            ${target.visible ? 'text-red-400' : 'text-slate-500'}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            useMapInteractionStore
+              .getState()
+              .toggleTargetVisibility(target.id);
+          }}
+        >
+          {target.visible ? '●' : '○'}
+        </button>
+      </Tooltip>
+
+      {/* Active indicator */}
+      <span
+        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+          isActive ? 'bg-red-400' : 'bg-transparent'
+        }`}
+      />
+
+      {/* Label */}
+      <span className="text-red-300 font-medium shrink-0">{target.label}</span>
+
+      {/* Coordinates */}
+      <span className="text-slate-400 flex-1 truncate text-[10px]">
+        {formatCoordinate(target.lat, target.lng, coordinateFormat)}
+      </span>
+    </div>
+  );
+}
+
+function DeploymentRow({
+  deployment,
+  isActive,
+  coordinateFormat,
+}: {
+  deployment: DeploymentPoint;
+  isActive: boolean;
+  coordinateFormat: CoordFormat;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs hover:bg-slate-700 cursor-pointer
+        ${isActive ? 'bg-slate-700' : ''}`}
+      onClick={() =>
+        useMapInteractionStore.getState().setActiveDeploymentId(deployment.id)
+      }
+    >
+      {/* Visibility toggle */}
+      <Tooltip content={deployment.visible ? 'Hide deployment' : 'Show deployment'} position="right">
+        <button
+          className={`w-4 h-4 flex items-center justify-center rounded text-[10px] shrink-0
+            ${deployment.visible ? 'text-green-400' : 'text-slate-500'}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            useMapInteractionStore
+              .getState()
+              .toggleDeploymentVisibility(deployment.id);
+          }}
+        >
+          {deployment.visible ? '●' : '○'}
+        </button>
+      </Tooltip>
+
+      {/* Active indicator */}
+      <span
+        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+          isActive ? 'bg-green-400' : 'bg-transparent'
+        }`}
+      />
+
+      {/* Label */}
+      <span className="text-green-300 font-medium shrink-0">{deployment.label}</span>
+
+      {/* Coordinates */}
+      <span className="text-slate-400 flex-1 truncate text-[10px]">
+        {formatCoordinate(deployment.lat, deployment.lng, coordinateFormat)}
+      </span>
+    </div>
+  );
+}
+
+function PolygonRow({
+  polygon,
+  isActive,
+}: {
+  polygon: NamedPolygon;
+  isActive: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs hover:bg-slate-700 cursor-pointer
+        ${isActive ? 'bg-slate-700' : ''}`}
+      onClick={() =>
+        useMapInteractionStore.getState().setActivePolygonId(polygon.id)
+      }
+    >
+      {/* Visibility toggle */}
+      <Tooltip content={polygon.visible ? 'Hide polygon' : 'Show polygon'} position="right">
+        <button
+          className={`w-4 h-4 flex items-center justify-center rounded text-[10px] shrink-0
+            ${polygon.visible ? 'text-blue-400' : 'text-slate-500'}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            useMapInteractionStore
+              .getState()
+              .togglePolygonVisibility(polygon.id);
+          }}
+        >
+          {polygon.visible ? '●' : '○'}
+        </button>
+      </Tooltip>
+
+      {/* Color dot */}
+      <span
+        className="w-3 h-3 rounded-full shrink-0"
+        style={{ backgroundColor: polygon.color }}
+      />
+
+      {/* Active indicator */}
+      <span
+        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+          isActive ? 'bg-blue-400' : 'bg-transparent'
+        }`}
+      />
+
+      {/* Name */}
+      <span className="text-slate-300 flex-1 truncate">{polygon.name}</span>
+
+      {/* Delete */}
+      <Tooltip content="Remove polygon" position="left">
+        <button
+          className="text-slate-500 hover:text-red-400 text-sm shrink-0"
+          onClick={(e) => {
+            e.stopPropagation();
+            useMapInteractionStore.getState().removePolygon(polygon.id);
+          }}
+        >
+          ×
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
 function ToolbarButton({
   children,
   active,
   onClick,
   tooltip,
   className = '',
+  disabled,
 }: {
   children: React.ReactNode;
   active?: boolean;
   onClick: () => void;
   tooltip?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   const btn = (
     <button
       className={`px-2 py-1 rounded text-xs font-medium transition-colors
         ${active ? 'bg-blue-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}
+        ${disabled ? 'opacity-40 cursor-not-allowed' : ''}
         ${className}`}
       onClick={onClick}
+      disabled={disabled}
     >
       {children}
     </button>

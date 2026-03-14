@@ -80,7 +80,7 @@ export function exportCellsCSV(cells: Cell[]): string {
   const headers = [
     'cell_id', 'name', 'latitude', 'longitude',
     'network', 'technology', 'frequency_mhz',
-    'antenna_height_m', 'tx_power_dbm', 'antenna_gain_dbi',
+    'antenna_height_m', 'elevation_m', 'tx_power_dbm', 'antenna_gain_dbi',
     'mechanical_tilt', 'electrical_tilt',
     'qhyst_db', 'qrxlevmin_dbm',
     'sector1_id', 'sector1_azimuth', 'sector1_beamwidth', 'sector1_vbeamwidth',
@@ -101,6 +101,7 @@ export function exportCellsCSV(cells: Cell[]): string {
       c.technology,
       c.frequency_mhz,
       c.antenna_height_m,
+      c.elevation_m ?? '',
       c.tx_power_dbm,
       c.antenna_gain_dbi,
       c.mechanical_tilt,

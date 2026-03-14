@@ -1,6 +1,8 @@
 import { Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
+import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
+import { formatCoordinate } from '../../utils/coordinateConverter.js';
 
 const deploymentIcon = L.divIcon({
   className: 'deployment-marker',
@@ -28,8 +30,11 @@ const deploymentIcon = L.divIcon({
 
 export function DeploymentMarker() {
   const deploymentPoint = useMapInteractionStore((s) => s.deploymentPoint);
+  const coordFormat = useUISettingsStore((s) => s.coordinateFormat);
 
   if (!deploymentPoint) return null;
+
+  const formattedCoords = formatCoordinate(deploymentPoint.lat, deploymentPoint.lng, coordFormat);
 
   return (
     <Marker
@@ -48,8 +53,7 @@ export function DeploymentMarker() {
       <Popup>
         <div className="text-xs">
           <div className="font-bold text-green-600 mb-1">Deployment Position</div>
-          <div>Lat: {deploymentPoint.lat.toFixed(6)}</div>
-          <div>Lng: {deploymentPoint.lng.toFixed(6)}</div>
+          <div className="font-mono text-[10px] text-slate-600">{formattedCoords}</div>
         </div>
       </Popup>
     </Marker>

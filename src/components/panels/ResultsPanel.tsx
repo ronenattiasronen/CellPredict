@@ -4,6 +4,8 @@ import { useSystemStore } from '../../stores/systemStore.js';
 import { exportResultsCSV, downloadFile } from '../../services/exportService.js';
 import { generateKML, downloadKML } from '../../services/kmlExporter.js';
 import { Tooltip } from '../ui/Tooltip.js';
+import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
+import { formatCoordinate } from '../../utils/coordinateConverter.js';
 import type { AnalysisStatistics, GridPointResult, AnalysisModuleType } from '../../models/types.js';
 
 export function ResultsPanel() {
@@ -299,13 +301,14 @@ function PointDetail({
   systemName?: string;
 }) {
   const isModule2 = moduleType === 'module2';
+  const coordinateFormat = useUISettingsStore((s) => s.coordinateFormat);
 
   return (
     <div className="border border-slate-200 rounded p-2 space-y-1 text-xs">
       <div className="font-medium text-slate-600">Selected Point</div>
       <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px]">
         <span className="text-slate-400">Location</span>
-        <span>{point.lat.toFixed(5)}, {point.lng.toFixed(5)}</span>
+        <span>{formatCoordinate(point.lat, point.lng, coordinateFormat)}</span>
         <span className="text-slate-400">{isModule2 ? 'System' : 'Serving Cell'}</span>
         <span>{isModule2 ? (systemName ?? 'N/A') : (point.serving_cell_id || 'N/A')}</span>
         <span className="text-slate-400">Serving RSS</span>

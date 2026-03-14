@@ -82,11 +82,24 @@ export function calculateReversePositioning(
     terrainLoss_db = tlResult.totalLoss_db;
   }
 
+  // Compute effective height when elevation data is available.
+  // For Module 2, the system is the transmitter at the deployment point.
+  // If elevation lookup is available, use terrain-aware effective height.
+  let effectiveHb = system.antenna_height_m;
+  if (elevationLookup) {
+    const txElevation = elevationLookup(deploymentPoint.lat, deploymentPoint.lng);
+    const rxElevation = elevationLookup(targetPoint.lat, targetPoint.lng);
+    if (txElevation != null && rxElevation != null) {
+      const elevDiff = txElevation - rxElevation;
+      effectiveHb = Math.max(elevDiff, 1);
+    }
+  }
+
   const rssResult = calculateRSS({
     tx_power_dbm: system.tx_power_dbm,
     antenna_gain_dbi: system.antenna_gain_dbi,
     frequency_mhz: system.frequency_mhz,
-    hb_m: system.antenna_height_m,
+    hb_m: effectiveHb,
     hm_m: params.hm_m,
     distance_km: dist,
     environmentType: params.environmentType,

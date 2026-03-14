@@ -7,6 +7,7 @@ import type {
   ComparisonConfig,
 } from '../models/types.js';
 import { DEFAULT_COMPARISON_CONFIG } from '../constants/decisionThresholds.js';
+import type { CoordFormat } from '../utils/coordinateConverter.js';
 
 export interface UISettingsState {
   // Map layers visibility
@@ -22,6 +23,9 @@ export interface UISettingsState {
   heatmapProfile: HeatmapProfile;
   gridResolutionM: number;
   hm_m: number; // mobile antenna height
+
+  // Coordinate format (global)
+  coordinateFormat: CoordFormat;
 
   // Comparison config
   comparisonConfig: ComparisonConfig;
@@ -42,6 +46,7 @@ export interface UISettingsState {
   setHeatmapProfile: (profile: HeatmapProfile) => void;
   setGridResolutionM: (resolution: number) => void;
   setHmM: (hm: number) => void;
+  setCoordinateFormat: (format: CoordFormat) => void;
   setComparisonConfig: (config: Partial<ComparisonConfig>) => void;
   setActiveModule: (module: PredictionType | null) => void;
   setSidePanelOpen: (open: boolean) => void;
@@ -62,6 +67,9 @@ export const useUISettingsStore = create<UISettingsState>((set) => ({
   heatmapProfile: 'detailed',
   gridResolutionM: 50,
   hm_m: 1.5,
+
+  // Default coordinate format
+  coordinateFormat: 'DD' as CoordFormat,
 
   // Default comparison config
   comparisonConfig: { ...DEFAULT_COMPARISON_CONFIG },
@@ -89,6 +97,7 @@ export const useUISettingsStore = create<UISettingsState>((set) => ({
   setHeatmapProfile: (profile) => set({ heatmapProfile: profile }),
   setGridResolutionM: (resolution) => set({ gridResolutionM: resolution }),
   setHmM: (hm) => set({ hm_m: hm }),
+  setCoordinateFormat: (format) => set({ coordinateFormat: format }),
   setComparisonConfig: (config) =>
     set((state) => ({ comparisonConfig: { ...state.comparisonConfig, ...config } })),
   setActiveModule: (module) => set({ activeModule: module }),

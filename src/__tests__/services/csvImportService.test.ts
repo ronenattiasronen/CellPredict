@@ -198,7 +198,7 @@ describe('csvImportService', () => {
       const template = generateCSVTemplate();
       expect(template).toContain('cell_id');
       expect(template).toContain('sector3_vbeamwidth');
-      expect(template.split(',').length).toBe(26);
+      expect(template.split(',').length).toBe(27);
     });
   });
 });

@@ -17,6 +17,7 @@ import { calculateBuildingLoss, type BuildingBBox } from '../../propagation/buil
 import { calculateTerrainLoss } from '../../propagation/terrainLoss.js';
 import { scoreConfidence } from '../../confidence/confidenceScorer.js';
 import { haversineDistance, bearing } from '../../../utils/geoUtils.js';
+import { computeEffectiveHeight } from '../../../utils/effectiveHeight.js';
 import type { ConfidenceCheck } from '../../../models/types.js';
 
 /** Type alias for the elevation lookup function */
@@ -58,6 +59,9 @@ export function findServingCell(
 
   const allResults: CellSectorRSS[] = [];
 
+  // Look up receiver elevation once for this grid point
+  const receiverElevation = elevationLookup ? elevationLookup(point.lat, point.lng) : null;
+
   for (const cell of cells) {
     const dist = haversineDistance(point.lat, point.lng, cell.latitude, cell.longitude);
     const bear = bearing(cell.latitude, cell.longitude, point.lat, point.lng);
@@ -95,11 +99,13 @@ export function findServingCell(
       const txPower = sector.tx_power_dbm ?? cell.tx_power_dbm;
       const frequency = sector.frequency_mhz ?? cell.frequency_mhz;
 
+      const effectiveHb = computeEffectiveHeight(cell, receiverElevation);
+
       const rssResult = calculateRSS({
         tx_power_dbm: txPower,
         antenna_gain_dbi: cell.antenna_gain_dbi,
         frequency_mhz: frequency,
-        hb_m: cell.antenna_height_m,
+        hb_m: effectiveHb,
         hm_m,
         distance_km: dist,
         environmentType,

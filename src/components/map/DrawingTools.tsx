@@ -7,16 +7,17 @@ import type { GeoPolygon } from '../../models/types.js';
 /**
  * Custom polygon drawing tool using Leaflet's basic API.
  * When isDrawing is true, clicks add vertices; double-click closes the polygon.
+ * Renders all polygons from the store — active polygon is solid, inactive are dashed.
  */
 export function DrawingTools() {
   const map = useMap();
-  const { isDrawing, setIsDrawing, polygon, setPolygon } =
+  const { isDrawing, setIsDrawing, polygons, activePolygonId, addPolygon, setActivePolygonId } =
     useMapInteractionStore();
 
   const verticesRef = useRef<L.LatLng[]>([]);
   const polylineRef = useRef<L.Polyline | null>(null);
   const markersRef = useRef<L.CircleMarker[]>([]);
-  const polygonLayerRef = useRef<L.Polygon | null>(null);
+  const polygonLayersRef = useRef<Map<string, L.Polygon>>(new Map());
 
   const cleanup = useCallback(() => {
     if (polylineRef.current) {
@@ -30,35 +31,46 @@ export function DrawingTools() {
     verticesRef.current = [];
   }, [map]);
 
-  // Draw the saved polygon
+  // Draw all polygons from the store
   useEffect(() => {
-    if (polygonLayerRef.current) {
-      map.removeLayer(polygonLayerRef.current);
-      polygonLayerRef.current = null;
+    // Remove old polygon layers
+    for (const [, layer] of polygonLayersRef.current) {
+      map.removeLayer(layer);
     }
+    polygonLayersRef.current.clear();
 
-    if (polygon) {
-      const coords = polygon.coordinates[0].map(
+    // Render each visible polygon
+    for (const np of polygons.filter((p) => p.visible)) {
+      const coords = np.polygon.coordinates[0].map(
         ([lng, lat]) => L.latLng(lat, lng),
       );
+      const isActive = np.id === activePolygonId;
       const layer = L.polygon(coords, {
-        color: '#3b82f6',
+        color: np.color,
         weight: 2,
-        fillColor: '#3b82f6',
-        fillOpacity: 0.1,
-        dashArray: '5, 5',
+        fillColor: np.color,
+        fillOpacity: isActive ? 0.1 : 0.05,
+        dashArray: isActive ? undefined : '5, 5',
       });
+
+      // Click on polygon to set it as active
+      // Do NOT stopPropagation — let click bubble to MapClickHandler
+      // so grid point selection works on heatmaps inside polygons
+      layer.on('click', () => {
+        setActivePolygonId(np.id);
+      });
+
       layer.addTo(map);
-      polygonLayerRef.current = layer;
+      polygonLayersRef.current.set(np.id, layer);
     }
 
     return () => {
-      if (polygonLayerRef.current) {
-        map.removeLayer(polygonLayerRef.current);
-        polygonLayerRef.current = null;
+      for (const [, layer] of polygonLayersRef.current) {
+        map.removeLayer(layer);
       }
+      polygonLayersRef.current.clear();
     };
-  }, [polygon, map]);
+  }, [polygons, activePolygonId, map, setActivePolygonId]);
 
   // Drawing interaction
   useEffect(() => {
@@ -110,7 +122,7 @@ export function DrawingTools() {
       coords.push(coords[0]);
 
       const geoPolygon: GeoPolygon = { coordinates: [coords] };
-      setPolygon(geoPolygon);
+      addPolygon(geoPolygon);
       setIsDrawing(false);
 
       cleanup();
@@ -130,7 +142,7 @@ export function DrawingTools() {
       map.getContainer().style.cursor = '';
       cleanup();
     };
-  }, [isDrawing, map, setPolygon, setIsDrawing, cleanup]);
+  }, [isDrawing, map, addPolygon, setIsDrawing, cleanup]);
 
   return null;
 }

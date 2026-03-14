@@ -5,6 +5,7 @@ import {
   parseCoordinate,
   COORD_FORMATS,
 } from '../../utils/coordinateConverter.js';
+import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 
 interface CoordinateEditorProps {
   lat: number;
@@ -20,13 +21,14 @@ export function CoordinateEditor({
   label,
 }: CoordinateEditorProps) {
   const [open, setOpen] = useState(false);
-  const [format, setFormat] = useState<CoordFormat>('DD');
+  const format = useUISettingsStore((s) => s.coordinateFormat);
+  const setCoordinateFormat = useUISettingsStore((s) => s.setCoordinateFormat);
   const [inputValue, setInputValue] = useState(() =>
-    formatCoordinate(lat, lng, 'DD'),
+    formatCoordinate(lat, lng, format),
   );
   const [error, setError] = useState('');
 
-  // Re-format when parent coordinates change externally
+  // Re-format when parent coordinates change externally or global format changes
   useEffect(() => {
     setInputValue(formatCoordinate(lat, lng, format));
     setError('');
@@ -34,11 +36,11 @@ export function CoordinateEditor({
 
   const handleFormatChange = useCallback(
     (newFormat: CoordFormat) => {
-      setFormat(newFormat);
+      setCoordinateFormat(newFormat);
       setInputValue(formatCoordinate(lat, lng, newFormat));
       setError('');
     },
-    [lat, lng],
+    [lat, lng, setCoordinateFormat],
   );
 
   const handleApply = useCallback(() => {

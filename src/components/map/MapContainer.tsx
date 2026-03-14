@@ -4,7 +4,7 @@ import { SectorFans } from './SectorFans.js';
 import { HeatmapLayers } from './HeatmapLayers.js';
 import { DrawingTools } from './DrawingTools.js';
 import { TargetMarkers } from './TargetMarkers.js';
-import { DeploymentMarker } from './DeploymentMarker.js';
+import { DeploymentMarkers } from './DeploymentMarkers.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { MapClickHandler } from './MapClickHandler.js';
 import { BuildingLayer } from './BuildingLayer.js';
@@ -53,7 +53,7 @@ export function MapContainer() {
 
       {/* Target and deployment markers */}
       <TargetMarkers />
-      <DeploymentMarker />
+      <DeploymentMarkers />
 
       {/* Click handler for placing markers */}
       <MapClickHandler />

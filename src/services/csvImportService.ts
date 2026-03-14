@@ -244,6 +244,9 @@ function parseRow(
     });
   }
 
+  // Parse optional elevation
+  const elevation_m = optionalNumber('elevation_m');
+
   return {
     cell_id,
     name,
@@ -253,6 +256,7 @@ function parseRow(
     technology,
     frequency_mhz,
     antenna_height_m,
+    ...(elevation_m !== undefined ? { elevation_m } : {}),
     tx_power_dbm,
     antenna_gain_dbi,
     mechanical_tilt,
@@ -314,6 +318,7 @@ export function generateCSVTemplate(): string {
     'technology',
     'frequency_mhz',
     'antenna_height_m',
+    'elevation_m',
     'tx_power_dbm',
     'antenna_gain_dbi',
     'mechanical_tilt',

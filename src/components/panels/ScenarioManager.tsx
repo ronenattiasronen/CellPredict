@@ -3,6 +3,7 @@ import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { useSystemStore } from '../../stores/systemStore.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { Tooltip } from '../ui/Tooltip.js';
+import { formatCoordinate } from '../../utils/coordinateConverter.js';
 import type { Scenario } from '../../models/types.js';
 
 export function ScenarioManager() {
@@ -85,6 +86,7 @@ function ScenarioCard({
   rank: number;
   onRemove: () => void;
 }) {
+  const coordinateFormat = useUISettingsStore((s) => s.coordinateFormat);
   const successColor =
     scenario.success_rate_percent >= 70
       ? 'text-green-600'
@@ -117,8 +119,7 @@ function ScenarioCard({
         {scenario.environment_type} · {scenario.reliability_percent}%
       </div>
       <div className="text-[10px] text-slate-400 pl-5">
-        Position: {scenario.position.lat.toFixed(5)},{' '}
-        {scenario.position.lng.toFixed(5)}
+        Position: {formatCoordinate(scenario.position.lat, scenario.position.lng, coordinateFormat)}
       </div>
     </div>
   );

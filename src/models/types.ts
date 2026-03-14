@@ -37,6 +37,16 @@ export interface GeoPolygon {
   coordinates: number[][][];
 }
 
+// --- Named Polygons (multiple analysis areas) ---
+
+export interface NamedPolygon {
+  id: string;
+  name: string;
+  polygon: GeoPolygon;
+  color: string;
+  visible: boolean;
+}
+
 // --- Target Points (multiple) ---
 
 export interface TargetPoint {
@@ -44,6 +54,15 @@ export interface TargetPoint {
   label: string; // auto-generated: "T1", "T2", ...
   lat: number;
   lng: number;
+  visible: boolean;
+}
+
+export interface DeploymentPoint {
+  id: string;
+  label: string; // "D1", "D2", ...
+  lat: number;
+  lng: number;
+  visible: boolean;
 }
 
 // --- Analysis Layers ---
@@ -59,6 +78,8 @@ export interface AnalysisLayer {
   visible: boolean;
   createdAt: number; // Date.now()
   targetLabel?: string; // which target was used, if any
+  polygonId?: string; // which polygon this layer was computed on
+  clipToPolygon?: boolean; // whether Module 2 should clip to polygon
 }
 
 // --- Data Structures ---
@@ -82,6 +103,7 @@ export interface Cell {
   technology: Technology;
   frequency_mhz: number;
   antenna_height_m: number;
+  elevation_m?: number;
   tx_power_dbm: number;
   antenna_gain_dbi: number;
   mechanical_tilt: number;
@@ -270,6 +292,16 @@ export interface TerrainLossResult {
   dominantObstructionHeight_m: number;
   /** Distance from TX to the dominant obstruction (meters) */
   dominantObstructionDist_m: number;
+}
+
+// --- Project ---
+
+export interface Project {
+  project_id: string;
+  name: string;
+  description?: string;
+  created_at: string; // ISO
+  updated_at: string; // ISO
 }
 
 // --- Color Profiles ---

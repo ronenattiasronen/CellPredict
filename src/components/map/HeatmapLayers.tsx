@@ -156,15 +156,25 @@ class HeatmapCanvasLayer extends L.GridLayer {
 /**
  * Resolves the clip polygon coordinates for a given layer.
  * Module 1 and Module 3 layers are clipped to the polygon boundary.
- * Module 2 layers intentionally extend beyond the polygon (no clipping).
+ * Module 2 layers only clip if layer.clipToPolygon is true.
+ * If layer.polygonId is set, looks up that polygon from the polygons array.
+ * Falls back to the active polygon for backward compat.
  */
 function useClipPolygon(layer: AnalysisLayer): number[][][] | undefined {
   const polygon: GeoPolygon | null = useMapInteractionStore((s) => s.polygon);
+  const polygons = useMapInteractionStore((s) => s.polygons);
 
   if (layer.moduleType === 'module2') {
-    return undefined;
+    if (!layer.clipToPolygon) return undefined;
   }
 
+  // Look up polygon by ID if available
+  if (layer.polygonId) {
+    const namedPoly = polygons.find((p) => p.id === layer.polygonId);
+    return namedPoly?.polygon.coordinates;
+  }
+
+  // Fallback to active polygon
   return polygon?.coordinates;
 }
 
