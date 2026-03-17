@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   runComparisonFromModule1,
+  runComparisonFromModule1Async,
   runComparisonAtPoint,
 } from '../../../../modules/prediction/comparison/comparisonEngine.js';
 import type {
@@ -319,6 +320,81 @@ describe('comparisonEngine', () => {
       expect(results[0].neighboring_cells).toHaveLength(2);
       expect(results[0].neighboring_cells[0].cell_id).toBe('CELL-B');
       expect(results[0].neighboring_cells[1].cell_id).toBe('CELL-C');
+    });
+  });
+
+  describe('runComparisonFromModule1Async', () => {
+    it('returns identical results to sync version', async () => {
+      const module1Results = [
+        makeModule1Result(32.070, 34.780, 'CELL-A', -70),
+        makeModule1Result(32.075, 34.785, 'CELL-B', -80),
+        makeModule1Result(32.072, 34.782, 'CELL-C', -75),
+      ];
+      const deploymentPoint = { lat: 32.072, lng: 34.782 };
+
+      const syncResults = runComparisonFromModule1(
+        module1Results, deploymentPoint, testCells, testSystem, defaultParams,
+      );
+      const asyncResults = await runComparisonFromModule1Async(
+        module1Results, deploymentPoint, testCells, testSystem, defaultParams,
+      );
+
+      expect(asyncResults).toEqual(syncResults);
+    });
+
+    it('calls onProgress with increasing percentages', async () => {
+      // Create 250 module1 results
+      const module1Results = Array.from({ length: 250 }, (_, i) =>
+        makeModule1Result(32.070 + i * 0.0001, 34.780 + i * 0.0001, 'CELL-A', -70 - (i % 30)),
+      );
+      const progressValues: number[] = [];
+
+      await runComparisonFromModule1Async(
+        module1Results,
+        { lat: 32.072, lng: 34.782 },
+        testCells,
+        testSystem,
+        defaultParams,
+        undefined,
+        undefined,
+        (percent) => progressValues.push(percent),
+        100,
+      );
+
+      expect(progressValues.length).toBe(3); // 100, 200, 250
+      expect(progressValues[progressValues.length - 1]).toBe(100);
+      for (let i = 1; i < progressValues.length; i++) {
+        expect(progressValues[i]).toBeGreaterThanOrEqual(progressValues[i - 1]);
+      }
+    });
+
+    it('returns empty array for empty Module 1 results', async () => {
+      const results = await runComparisonFromModule1Async(
+        [],
+        { lat: 32.07, lng: 34.78 },
+        testCells,
+        testSystem,
+        defaultParams,
+      );
+      expect(results).toEqual([]);
+    });
+
+    it('skips points with empty serving_cell_id', async () => {
+      const module1Results = [
+        makeModule1Result(32.070, 34.780, 'CELL-A', -70),
+        { ...makeModule1Result(32.071, 34.781, '', -999) },
+        makeModule1Result(32.072, 34.782, 'CELL-B', -75),
+      ];
+
+      const results = await runComparisonFromModule1Async(
+        module1Results,
+        { lat: 32.071, lng: 34.781 },
+        testCells,
+        testSystem,
+        defaultParams,
+      );
+
+      expect(results).toHaveLength(2);
     });
   });
 

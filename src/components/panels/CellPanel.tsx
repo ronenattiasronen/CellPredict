@@ -8,6 +8,7 @@ import { Tooltip } from '../ui/Tooltip.js';
 import { exportCellsCSV, downloadFile } from '../../services/exportService.js';
 import type { Cell, Technology, NetworkOperator } from '../../models/types.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
+import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
 import { formatCoordinate } from '../../utils/coordinateConverter.js';
 
 const TECH_COLORS: Record<string, string> = {
@@ -101,13 +102,23 @@ export function CellPanel() {
               Export CSV
             </button>
           </Tooltip>
-          <Tooltip content="Load sample Tel Aviv cell data (select size)">
+          <Tooltip content="Load sample cell data across Tel Aviv, Gaza, and West Bank (select size)">
             <select
               className="text-[10px] px-1 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 border-0 cursor-pointer"
               value=""
               onChange={(e) => {
                 if (e.target.value) {
-                  setCells(generateSampleCells(e.target.value as SampleSize));
+                  const newCells = generateSampleCells(e.target.value as SampleSize);
+                  setCells(newCells);
+                  // Auto-fit map to show all loaded cells
+                  if (newCells.length > 0) {
+                    const lats = newCells.map((c) => c.latitude);
+                    const lngs = newCells.map((c) => c.longitude);
+                    useMapInteractionStore.getState().setPendingFitBounds([
+                      [Math.min(...lats), Math.min(...lngs)],
+                      [Math.max(...lats), Math.max(...lngs)],
+                    ]);
+                  }
                   e.target.value = '';
                 }
               }}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateSampleCells, SAMPLE_CELLS } from '../../constants/sampleData.js';
+import { generateSampleCells, SAMPLE_CELLS, REGIONS } from '../../constants/sampleData.js';
 
 describe('generateSampleCells', () => {
   it('returns original 10 cells for small size', () => {
@@ -46,13 +46,23 @@ describe('generateSampleCells', () => {
     expect(a[a.length - 1].cell_id).toBe(b[b.length - 1].cell_id);
   });
 
-  it('all cells have valid coordinates in Tel Aviv area', () => {
+  it('all cells have valid coordinates in one of 3 regions', () => {
     const cells = generateSampleCells('large');
+    const regionBounds = REGIONS.map((r) => ({
+      latMin: r.latMin - 0.01,
+      latMax: r.latMax + 0.01,
+      lngMin: r.lngMin - 0.01,
+      lngMax: r.lngMax + 0.01,
+    }));
     for (const cell of cells) {
-      expect(cell.latitude).toBeGreaterThanOrEqual(32.0);
-      expect(cell.latitude).toBeLessThanOrEqual(32.15);
-      expect(cell.longitude).toBeGreaterThanOrEqual(34.70);
-      expect(cell.longitude).toBeLessThanOrEqual(34.85);
+      const inRegion = regionBounds.some(
+        (b) =>
+          cell.latitude >= b.latMin &&
+          cell.latitude <= b.latMax &&
+          cell.longitude >= b.lngMin &&
+          cell.longitude <= b.lngMax,
+      );
+      expect(inRegion).toBe(true);
     }
   });
 
@@ -79,5 +89,30 @@ describe('generateSampleCells', () => {
     const cells = generateSampleCells('large');
     const ids = new Set(cells.map((c) => c.cell_id));
     expect(ids.size).toBe(cells.length);
+  });
+
+  it('distributes cells across all 3 regions', () => {
+    const cells = generateSampleCells('large');
+    const tlv = cells.filter((c) => c.cell_id.startsWith('TLV-'));
+    const gaza = cells.filter((c) => c.cell_id.startsWith('GAZA-'));
+    const wb = cells.filter((c) => c.cell_id.startsWith('WB-'));
+
+    expect(tlv.length).toBeGreaterThan(0);
+    expect(gaza.length).toBeGreaterThan(0);
+    expect(wb.length).toBeGreaterThan(0);
+
+    const total = cells.length;
+    // Each region should have between 25% and 40% of cells
+    for (const regionCells of [tlv, gaza, wb]) {
+      expect(regionCells.length / total).toBeGreaterThan(0.25);
+      expect(regionCells.length / total).toBeLessThan(0.40);
+    }
+  });
+
+  it('cell IDs include region prefix', () => {
+    const cells = generateSampleCells('medium');
+    for (const cell of cells) {
+      expect(cell.cell_id).toMatch(/^(TLV|GAZA|WB)-G[2345]-\d{3}$/);
+    }
   });
 });

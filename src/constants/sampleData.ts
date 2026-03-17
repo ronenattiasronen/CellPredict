@@ -234,7 +234,8 @@ export const SAMPLE_SYSTEMS: SystemProfile[] = [
 // ============================================================
 // Procedural Sample Cell Generator
 // ============================================================
-// Generates realistic cell site data across the Tel Aviv metropolitan area.
+// Generates realistic cell site data across three geographic regions:
+// Tel Aviv, Gaza, and the West Bank.
 
 export type SampleSize = 'small' | 'medium' | 'large';
 
@@ -281,12 +282,6 @@ const TECH_CONFIGS: TechConfig[] = [
 
 const OPERATORS: NetworkOperator[] = ['Cellcom', 'Partner', 'Pelephone'];
 
-// Tel Aviv metro area bounds
-const LAT_MIN = 32.040;
-const LAT_MAX = 32.120;
-const LNG_MIN = 34.750;
-const LNG_MAX = 34.820;
-
 // Common azimuth patterns for 3-sector cells
 const AZIMUTH_PATTERNS: number[][] = [
   [0, 120, 240],
@@ -299,8 +294,19 @@ const AZIMUTH_PATTERNS: number[][] = [
   [40, 160, 280],
 ];
 
-// Tel Aviv street/area names for generating realistic cell names
-const AREA_NAMES = [
+// ---- Region definitions for multi-region sample generation ----
+
+interface RegionConfig {
+  id: string;
+  label: string;
+  latMin: number;
+  latMax: number;
+  lngMin: number;
+  lngMax: number;
+  areaNames: readonly string[];
+}
+
+const TLV_AREA_NAMES = [
   'Allenby', 'Ben Yehuda', 'Dizengoff', 'HaYarkon', 'King George',
   'Rothschild', 'Nahalat Binyamin', 'Florentin', 'Neve Tzedek', 'Kerem HaTeimanim',
   'Sarona', 'Basel', 'Nordau', 'Ibn Gvirol', 'Arlozorov',
@@ -311,7 +317,27 @@ const AREA_NAMES = [
   'Yefet', 'HaAliya', 'Kaufman', 'HaMasger', 'HaArba\'a',
   'Pinkas', 'Weizmann', 'Jabotinsky', 'Begin', 'Namir',
   'Yigal Alon', 'Derech HaShalom', 'La Guardia', 'Ben Gurion', 'Trumpeldor',
-];
+] as const;
+
+const GAZA_AREA_NAMES = [
+  'Al-Rimal', 'Al-Shujaiyya', 'Sheikh Radwan', 'Al-Daraj', 'Tal al-Hawa',
+  'Al-Sabra', 'Al-Zeitoun', 'Al-Tuffah', 'Beit Lahia', 'Beit Hanoun',
+  'Khan Yunis', 'Rafah', 'Deir al-Balah', 'Jabalia', 'Al-Bureij',
+  'Nuseirat', 'Al-Maghazi', 'Al-Zahra', 'Abasan', 'Khuza\'a',
+] as const;
+
+const WB_AREA_NAMES = [
+  'Ramallah Center', 'Al-Bireh', 'Nablus Old City', 'Beit Jala', 'Al-Masyoun',
+  'Ein Misbah', 'Beitunia', 'Birzeit', 'Surda', 'Beit Hanina',
+  'Huwwara', 'Balata', 'Tulkarm', 'Jenin', 'Qalqilya',
+  'Salfit', 'Tubas', 'Azzun', 'Anabta', 'Bethlehem',
+] as const;
+
+export const REGIONS: readonly RegionConfig[] = [
+  { id: 'TLV', label: 'Tel Aviv', latMin: 32.040, latMax: 32.120, lngMin: 34.750, lngMax: 34.820, areaNames: TLV_AREA_NAMES },
+  { id: 'GAZA', label: 'Gaza', latMin: 31.300, latMax: 31.550, lngMin: 34.200, lngMax: 34.500, areaNames: GAZA_AREA_NAMES },
+  { id: 'WB', label: 'West Bank', latMin: 31.700, latMax: 32.100, lngMin: 35.100, lngMax: 35.350, areaNames: WB_AREA_NAMES },
+] as const;
 
 /**
  * Seeded pseudo-random number generator for deterministic sample data.
@@ -343,6 +369,7 @@ function randPick<T>(rng: () => number, arr: readonly T[]): T {
 /**
  * Generate sample cells of the requested size.
  * Uses a seeded RNG so results are deterministic.
+ * Medium/large sizes distribute cells across Tel Aviv, Gaza, and the West Bank.
  */
 export function generateSampleCells(size: SampleSize): Cell[] {
   if (size === 'small') return SAMPLE_CELLS;
@@ -352,14 +379,23 @@ export function generateSampleCells(size: SampleSize): Cell[] {
 
   for (const cfg of TECH_CONFIGS) {
     const count = size === 'medium' ? cfg.countMedium : cfg.countLarge;
+    // Track per-region counters for unique cell IDs
+    const regionCounters: Record<string, number> = {};
+    for (const r of REGIONS) regionCounters[r.id] = 0;
 
     for (let i = 0; i < count; i++) {
-      const cellId = `${cfg.prefix}-${String(i + 1).padStart(3, '0')}`;
-      const areaName = randPick(rng, AREA_NAMES);
-      const suffix = count > AREA_NAMES.length ? ` #${i + 1}` : '';
+      // Round-robin region assignment for even distribution
+      const region = REGIONS[i % REGIONS.length];
+      regionCounters[region.id]++;
+      const regionIdx = regionCounters[region.id];
 
-      const lat = randRange(rng, LAT_MIN, LAT_MAX);
-      const lng = randRange(rng, LNG_MIN, LNG_MAX);
+      const cellId = `${region.id}-${cfg.prefix}-${String(regionIdx).padStart(3, '0')}`;
+      const areaName = randPick(rng, region.areaNames);
+      const perRegionCount = Math.ceil(count / REGIONS.length);
+      const suffix = perRegionCount > region.areaNames.length ? ` #${regionIdx}` : '';
+
+      const lat = randRange(rng, region.latMin, region.latMax);
+      const lng = randRange(rng, region.lngMin, region.lngMax);
       const height = randInt(rng, cfg.heightRange[0], cfg.heightRange[1]);
       const power = randInt(rng, cfg.powerRange[0], cfg.powerRange[1]);
       const gain = randInt(rng, cfg.gainRange[0], cfg.gainRange[1]);

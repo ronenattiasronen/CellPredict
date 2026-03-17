@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
+import { useMapInteractionStore, selectHeatmapResults } from '../../stores/mapInteractionStore.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import {
   DETAILED_RSS_COLORS,
@@ -143,7 +143,7 @@ class HeatmapCanvasLayer extends L.GridLayer {
 export function HeatmapLayer() {
   const map = useMap();
   const layerRef = useRef<HeatmapCanvasLayer | null>(null);
-  const results = useMapInteractionStore((s) => s.heatmapResults);
+  const results = useMapInteractionStore(selectHeatmapResults);
   const profile = useUISettingsStore((s) => s.heatmapProfile);
   const resolution = useUISettingsStore((s) => s.gridResolutionM);
 

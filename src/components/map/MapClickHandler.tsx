@@ -1,5 +1,5 @@
 import { useMapEvents } from 'react-leaflet';
-import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
+import { useMapInteractionStore, selectHeatmapResults } from '../../stores/mapInteractionStore.js';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 
 /**
@@ -10,8 +10,9 @@ function findNearestGridPoint(
   lng: number,
   resolutionM: number,
 ) {
-  const { heatmapResults, setSelectedGridPoint } =
-    useMapInteractionStore.getState();
+  const state = useMapInteractionStore.getState();
+  const heatmapResults = selectHeatmapResults(state);
+  const { setSelectedGridPoint } = state;
 
   if (heatmapResults.length === 0) return;
 

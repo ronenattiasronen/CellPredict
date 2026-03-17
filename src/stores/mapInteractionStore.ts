@@ -72,8 +72,10 @@ export interface MapInteractionState {
   isDrawing: boolean;
   setIsDrawing: (drawing: boolean) => void;
 
-  // Results for heatmap rendering — backward-compat (synced to active layer)
+  // Results for heatmap rendering — derived from active layer via selectHeatmapResults()
+  /** @deprecated Use selectHeatmapResults(state) selector instead */
   heatmapResults: GridPointResult[];
+  /** @deprecated No longer needed — heatmapResults derived from active layer */
   setHeatmapResults: (results: GridPointResult[]) => void;
 
   // Analysis layers
@@ -98,6 +100,10 @@ export interface MapInteractionState {
   computeProgress: number; // 0-100
   setIsComputing: (computing: boolean) => void;
   setComputeProgress: (progress: number) => void;
+
+  // Pending fit-bounds request (lat/lng bounds box)
+  pendingFitBounds: [[number, number], [number, number]] | null;
+  setPendingFitBounds: (bounds: [[number, number], [number, number]] | null) => void;
 
   // Clear all
   clearAll: () => void;
@@ -409,7 +415,6 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
     set((state) => ({
       layers: [...state.layers, layer],
       activeLayerId: id,
-      heatmapResults: layer.results,
       analysisStats: layer.stats,
     }));
     return id;
@@ -419,21 +424,18 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
     set((state) => {
       const remaining = state.layers.filter((l) => l.id !== id);
       let newActiveId = state.activeLayerId;
-      let newResults = state.heatmapResults;
       let newStats = state.analysisStats;
 
       if (state.activeLayerId === id) {
         const fallback =
           remaining.length > 0 ? remaining[remaining.length - 1] : null;
         newActiveId = fallback?.id ?? null;
-        newResults = fallback?.results ?? [];
         newStats = fallback?.stats ?? null;
       }
 
       return {
         layers: remaining,
         activeLayerId: newActiveId,
-        heatmapResults: newResults,
         analysisStats: newStats,
         selectedGridPoint: null,
       };
@@ -451,7 +453,6 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
       const layer = state.layers.find((l) => l.id === id);
       return {
         activeLayerId: id,
-        heatmapResults: layer?.results ?? [],
         analysisStats: layer?.stats ?? null,
         selectedGridPoint: null,
       };
@@ -461,7 +462,6 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
     set({
       layers: [],
       activeLayerId: null,
-      heatmapResults: [],
       analysisStats: null,
       selectedGridPoint: null,
     }),
@@ -480,6 +480,10 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
   setIsComputing: (computing) => set({ isComputing: computing }),
   setComputeProgress: (progress) => set({ computeProgress: progress }),
 
+  // --- Pending fit-bounds ---
+  pendingFitBounds: null,
+  setPendingFitBounds: (bounds) => set({ pendingFitBounds: bounds }),
+
   // --- Clear all ---
   clearAll: () => {
     _targetCounter = 0;
@@ -497,13 +501,32 @@ export const useMapInteractionStore = create<MapInteractionState>((set, get) => 
       polygons: [],
       activePolygonId: null,
       isDrawing: false,
-      heatmapResults: [],
       selectedGridPoint: null,
       analysisStats: null,
       layers: [],
       activeLayerId: null,
       isComputing: false,
       computeProgress: 0,
+      pendingFitBounds: null,
     });
   },
 }));
+
+/**
+ * Derived selector: get heatmap results from the active layer.
+ * Use this instead of s.heatmapResults to avoid memory duplication in state.
+ */
+export function selectHeatmapResults(state: MapInteractionState): GridPointResult[] {
+  if (!state.activeLayerId) return [];
+  const activeLayer = state.layers.find((l) => l.id === state.activeLayerId);
+  return activeLayer?.results ?? [];
+}
+
+/**
+ * Derived selector: get analysis stats from the active layer.
+ */
+export function selectAnalysisStats(state: MapInteractionState): AnalysisStatistics | null {
+  if (!state.activeLayerId) return null;
+  const activeLayer = state.layers.find((l) => l.id === state.activeLayerId);
+  return activeLayer?.stats ?? null;
+}

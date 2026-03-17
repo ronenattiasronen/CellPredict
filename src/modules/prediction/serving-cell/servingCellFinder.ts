@@ -2,6 +2,10 @@
 // Serving Cell Finder — Determines which cell serves each point
 // ============================================================
 
+/** Maximum number of neighboring cells stored per grid point.
+ * 10 is sufficient: 2G decision uses rank 4, UI shows 5, 3GPP tracks 6-8. */
+export const MAX_NEIGHBORS = 10;
+
 import type {
   Cell,
   GeoPoint,
@@ -147,7 +151,7 @@ export function findServingCell(
   }
 
   const best = allResults[0];
-  const neighbors: NeighboringCell[] = allResults.slice(1).map((r) => ({
+  const neighbors: NeighboringCell[] = allResults.slice(1, 1 + MAX_NEIGHBORS).map((r) => ({
     cell_id: r.cell_id,
     sector_id: r.sector_id,
     rss_dbm: r.rss_dbm,

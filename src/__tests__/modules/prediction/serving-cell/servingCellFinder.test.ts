@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findServingCell } from '../../../../modules/prediction/serving-cell/servingCellFinder.js';
+import { findServingCell, MAX_NEIGHBORS } from '../../../../modules/prediction/serving-cell/servingCellFinder.js';
 import type { Cell } from '../../../../models/types.js';
 
 describe('findServingCell', () => {
@@ -82,5 +82,47 @@ describe('findServingCell', () => {
   it('returns confidence level', () => {
     const result = findServingCell({ lat: 32.078, lng: 34.783 }, cells, params);
     expect(['high', 'medium', 'low']).toContain(result.confidence);
+  });
+
+  it('caps neighboring cells at MAX_NEIGHBORS', () => {
+    // Create 20 cells (×3 sectors = 60 total sector-results, minus 1 serving = 59)
+    const manyCells: Cell[] = Array.from({ length: 20 }, (_, i) => ({
+      cell_id: `CELL-${i}`,
+      name: `Cell ${i}`,
+      latitude: 32.070 + i * 0.002,
+      longitude: 34.775 + i * 0.002,
+      network: 'Cellcom',
+      technology: '4G' as const,
+      frequency_mhz: 1800,
+      antenna_height_m: 40,
+      tx_power_dbm: 43,
+      antenna_gain_dbi: 18,
+      mechanical_tilt: 2,
+      electrical_tilt: 4,
+      sectors: [
+        { sector_id: `CELL-${i}-S1`, azimuth_deg: 0, beamwidth_deg: 65, vertical_beamwidth_deg: 7 },
+        { sector_id: `CELL-${i}-S2`, azimuth_deg: 120, beamwidth_deg: 65, vertical_beamwidth_deg: 7 },
+        { sector_id: `CELL-${i}-S3`, azimuth_deg: 240, beamwidth_deg: 65, vertical_beamwidth_deg: 7 },
+      ],
+      qhyst_db: 4,
+      qrxlevmin_dbm: -120,
+    }));
+
+    const result = findServingCell({ lat: 32.080, lng: 34.785 }, manyCells, params);
+
+    // Without cap: 20×3 - 1 = 59 neighbors. With cap: MAX_NEIGHBORS
+    expect(result.neighboring_cells.length).toBeLessThanOrEqual(MAX_NEIGHBORS);
+    expect(result.neighboring_cells.length).toBe(MAX_NEIGHBORS);
+  });
+
+  it('returns neighbors sorted by strongest RSS first', () => {
+    const result = findServingCell({ lat: 32.078, lng: 34.783 }, cells, params);
+    if (result.neighboring_cells.length > 1) {
+      for (let i = 1; i < result.neighboring_cells.length; i++) {
+        expect(result.neighboring_cells[i].rss_dbm).toBeLessThanOrEqual(
+          result.neighboring_cells[i - 1].rss_dbm,
+        );
+      }
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
+import { useMapInteractionStore, selectHeatmapResults } from '../../stores/mapInteractionStore.js';
 import { useCellStore } from '../../stores/cellStore.js';
 import { useSystemStore } from '../../stores/systemStore.js';
 import { exportResultsCSV, downloadFile } from '../../services/exportService.js';
@@ -9,7 +9,7 @@ import { formatCoordinate } from '../../utils/coordinateConverter.js';
 import type { AnalysisStatistics, GridPointResult, AnalysisModuleType } from '../../models/types.js';
 
 export function ResultsPanel() {
-  const results = useMapInteractionStore((s) => s.heatmapResults);
+  const results = useMapInteractionStore(selectHeatmapResults);
   const selectedPoint = useMapInteractionStore((s) => s.selectedGridPoint);
   const stats = useMapInteractionStore((s) => s.analysisStats);
   const layers = useMapInteractionStore((s) => s.layers);

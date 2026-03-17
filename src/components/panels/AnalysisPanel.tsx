@@ -4,19 +4,55 @@ import { useSystemStore } from '../../stores/systemStore.js';
 import { useShallow } from 'zustand/react/shallow';
 import { useUISettingsStore } from '../../stores/uiSettingsStore.js';
 import { useMapInteractionStore } from '../../stores/mapInteractionStore.js';
-import { generateGrid, generateExpandedGrid } from '../../modules/grid/gridGenerator.js';
+import { generateGrid, generateExpandedGrid, GridTooLargeError } from '../../modules/grid/gridGenerator.js';
 import { estimateMaxRange } from '../../modules/propagation/rangeEstimator.js';
-import { generateBestServerMap } from '../../modules/prediction/serving-cell/bestServerMap.js';
+import { generateBestServerMapAsync } from '../../modules/prediction/serving-cell/bestServerMap.js';
 import { reversePositioningSweepAsync } from '../../modules/prediction/reverse/reversePositioning.js';
-import { runComparisonAtPoint, runComparisonFromModule1 } from '../../modules/prediction/comparison/comparisonEngine.js';
-import type { Technology, GeoPolygon, Building, ComparisonConfig } from '../../models/types.js';
+import { runComparisonAtPoint, runComparisonFromModule1Async } from '../../modules/prediction/comparison/comparisonEngine.js';
+import type { Technology, GeoPolygon, Building, ComparisonConfig, Cell, EnvironmentType } from '../../models/types.js';
 import * as turf from '@turf/turf';
 import { computeStatistics } from '../../modules/prediction/comparison/statisticsEngine.js';
+
+/** Hard caps on max propagation range by environment (km) — mirrors rangeEstimator.ts */
+const RANGE_CAPS: Record<string, number> = {
+  dense_urban: 3,
+  urban: 5,
+  suburban: 8,
+  rural: 12,
+};
+
+/**
+ * Filter cells to only those within propagation range of the polygon.
+ * Cells beyond 2× the environment range cap cannot possibly be serving cells
+ * at any point inside the polygon, so they're safely excluded.
+ *
+ * This prevents terrain bounds from expanding to cover distant regions
+ * (e.g. Gaza/West Bank cells when the polygon is in Tel Aviv).
+ */
+function filterCellsNearPolygon(
+  cells: Cell[],
+  polygonCoordinates: number[][][],
+  environmentType: EnvironmentType,
+): Cell[] {
+  const turfPoly = turf.polygon(polygonCoordinates);
+  const center = turf.centroid(turfPoly);
+  const centerCoords = center.geometry.coordinates; // [lng, lat]
+
+  const envCap = RANGE_CAPS[environmentType] ?? 12;
+  const maxRange = envCap * 2; // 2× buffer for safety
+
+  const nearby = cells.filter((c) =>
+    turf.distance([c.longitude, c.latitude], centerCoords, { units: 'kilometers' }) <= maxRange,
+  );
+
+  // Safety fallback: if filter excludes everything, use all cells
+  return nearby.length > 0 ? nearby : cells;
+}
 import { Tooltip } from '../ui/Tooltip.js';
 import { useBuildingStore } from '../../stores/buildingStore.js';
 import { getBuildingsInBounds, getCachedTileCount } from '../../services/buildingDbService.js';
 import { useTerrainStore } from '../../stores/terrainStore.js';
-import { getElevationsForAnalysis, getCachedTerrainTileCount } from '../../services/elevationDbService.js';
+import { buildStreamingElevationLookup, getCachedTerrainTileCount } from '../../services/elevationDbService.js';
 import type { ElevationLookupFn } from '../../services/elevationDbService.js';
 import { CoordinateEditor } from './CoordinateEditor.js';
 import { formatCoordinate } from '../../utils/coordinateConverter.js';
@@ -162,10 +198,11 @@ export function AnalysisPanel() {
    */
   const getElevationLookup = useCallback(async (
     bounds: { south: number; west: number; north: number; east: number },
+    onTerrainProgress?: (loaded: number, total: number) => void,
   ): Promise<ElevationLookupFn | undefined> => {
     if (!terrainEnabled) return undefined;
     try {
-      const lookup = await getElevationsForAnalysis(bounds);
+      const lookup = await buildStreamingElevationLookup(bounds, 15, onTerrainProgress);
       // Update cached tile count in terrain store
       const tileCount = await getCachedTerrainTileCount();
       useTerrainStore.getState().setCachedTileCount(tileCount);
@@ -194,13 +231,30 @@ export function AnalysisPanel() {
         });
         setComputeProgress(15);
 
-        // Fetch terrain tiles — bounds cover polygon + all cell locations
-        const cellLocations = cells.map((c) => ({ lat: c.latitude, lng: c.longitude }));
+        // Filter cells to only those within propagation range of the polygon
+        const nearbyCells = filterCellsNearPolygon(cells, polygon.coordinates, params.environmentType);
+
+        // Fetch terrain tiles — bounds cover polygon + nearby cell locations only
+        const cellLocations = nearbyCells.map((c) => ({ lat: c.latitude, lng: c.longitude }));
         const terrainBounds = computeTerrainBounds(bbox as [number, number, number, number], cellLocations);
-        const elevationLookup = await getElevationLookup(terrainBounds);
+        const elevationLookup = await getElevationLookup(terrainBounds, (loaded, total) => {
+          // Terrain loading: 15% → 25% of overall progress
+          const terrainPercent = total > 0 ? loaded / total : 1;
+          setComputeProgress(15 + Math.round(terrainPercent * 10));
+        });
         setComputeProgress(25);
 
-        const results = generateBestServerMap(grid, cells, params, buildings.length > 0 ? buildings : undefined, elevationLookup);
+        const results = await generateBestServerMapAsync(
+          grid,
+          nearbyCells,
+          params,
+          buildings.length > 0 ? buildings : undefined,
+          elevationLookup,
+          (sweepPercent) => {
+            setComputeProgress(25 + Math.round(sweepPercent * 0.70));
+          },
+          100,
+        );
         useMapInteractionStore.getState().addLayer({
           name: activePolygon ? `Best Server (${activePolygon.name})` : 'Best Server Map',
           moduleType: 'module1',
@@ -211,6 +265,12 @@ export function AnalysisPanel() {
           polygonId: activePolygonId ?? undefined,
         });
         setComputeProgress(100);
+      } catch (err) {
+        if (err instanceof GridTooLargeError) {
+          alert(err.message);
+        } else {
+          console.error('[AnalysisPanel] Module 1 failed:', err);
+        }
       } finally {
         setIsComputing(false);
       }
@@ -271,7 +331,10 @@ export function AnalysisPanel() {
           undefined,
           terrainBufferKm,
         );
-        const elevationLookup = await getElevationLookup(terrainBounds);
+        const elevationLookup = await getElevationLookup(terrainBounds, (loaded, total) => {
+          const terrainPercent = total > 0 ? loaded / total : 1;
+          setComputeProgress(8 + Math.round(terrainPercent * 7));
+        });
         setComputeProgress(15);
 
         // Async chunked sweep — yields between chunks so the UI stays responsive
@@ -338,32 +401,44 @@ export function AnalysisPanel() {
         }
         setComputeProgress(15);
 
-        // Fetch terrain tiles — bounds cover polygon + all cells + target + deployment
-        const cellLocations = cells.map((c) => ({ lat: c.latitude, lng: c.longitude }));
+        // Filter cells to only those within propagation range
+        const nearbyCells = polygon
+          ? filterCellsNearPolygon(cells, polygon.coordinates, environmentType)
+          : cells;
+
+        // Fetch terrain tiles — bounds cover polygon + nearby cells + target + deployment
+        const cellLocations = nearbyCells.map((c) => ({ lat: c.latitude, lng: c.longitude }));
         const terrainBounds = computeTerrainBounds(
           bbox as [number, number, number, number],
           cellLocations,
           targetPoint,
           deploymentPoint,
         );
-        const elevationLookup = await getElevationLookup(terrainBounds);
+        const elevationLookup = await getElevationLookup(terrainBounds, (loaded, total) => {
+          const terrainPercent = total > 0 ? loaded / total : 1;
+          setComputeProgress(15 + Math.round(terrainPercent * 10));
+        });
         setComputeProgress(25);
 
-        const gridResults = runComparisonFromModule1(
+        const gridResults = await runComparisonFromModule1Async(
           module1Layer.results,
           deploymentPoint,
-          cells,
+          nearbyCells,
           selectedSystem,
           params,
           buildings.length > 0 ? buildings : undefined,
           elevationLookup,
+          (sweepPercent) => {
+            setComputeProgress(25 + Math.round(sweepPercent * 0.55));
+          },
+          100,
         );
         setComputeProgress(80);
 
         const targetResult = runComparisonAtPoint(
           targetPoint,
           deploymentPoint,
-          cells,
+          nearbyCells,
           selectedSystem,
           params,
           buildings.length > 0 ? buildings : undefined,

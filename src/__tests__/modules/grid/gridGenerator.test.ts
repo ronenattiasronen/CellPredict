@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateGrid } from '../../../modules/grid/gridGenerator.js';
+import { generateGrid, GridTooLargeError, MAX_GRID_POINTS } from '../../../modules/grid/gridGenerator.js';
 import type { GeoPolygon } from '../../../models/types.js';
 
 describe('generateGrid', () => {
@@ -40,6 +40,48 @@ describe('generateGrid', () => {
     for (const point of grid) {
       expect(typeof point.lat).toBe('number');
       expect(typeof point.lng).toBe('number');
+    }
+  });
+
+  it('does not throw for normal grid sizes', () => {
+    // ~1km x 1km at 50m resolution → ~400 points — well under cap
+    expect(() => generateGrid(polygon, 50)).not.toThrow();
+  });
+
+  it('throws GridTooLargeError for extremely large grids', () => {
+    // Very large polygon (~100km x 100km) at 1m resolution → millions of points
+    const hugePolygon: GeoPolygon = {
+      coordinates: [[
+        [34.0, 31.0],
+        [35.0, 31.0],
+        [35.0, 32.0],
+        [34.0, 32.0],
+        [34.0, 31.0],
+      ]],
+    };
+
+    expect(() => generateGrid(hugePolygon, 1)).toThrow(GridTooLargeError);
+  });
+
+  it('GridTooLargeError contains point count and cap', () => {
+    const hugePolygon: GeoPolygon = {
+      coordinates: [[
+        [34.0, 31.0],
+        [35.0, 31.0],
+        [35.0, 32.0],
+        [34.0, 32.0],
+        [34.0, 31.0],
+      ]],
+    };
+
+    try {
+      generateGrid(hugePolygon, 1);
+      expect.fail('Should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(GridTooLargeError);
+      const err = e as GridTooLargeError;
+      expect(err.pointCount).toBeGreaterThan(MAX_GRID_POINTS);
+      expect(err.cap).toBe(MAX_GRID_POINTS);
     }
   });
 });

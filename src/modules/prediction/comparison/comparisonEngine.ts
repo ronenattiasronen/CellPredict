@@ -237,3 +237,118 @@ export function runComparisonFromModule1(
 
   return results;
 }
+
+/**
+ * Async chunked version of runComparisonFromModule1.
+ * Processes grid points in chunks, yielding to the browser event loop between
+ * each chunk to prevent OOM crashes and allow garbage collection.
+ *
+ * Follows the same pattern as reversePositioningSweepAsync().
+ */
+export async function runComparisonFromModule1Async(
+  module1Results: GridPointResult[],
+  deploymentPoint: GeoPoint,
+  cells: Cell[],
+  system: SystemProfile,
+  params: ComparisonParams,
+  buildings?: Building[],
+  elevationLookup?: ElevationLookupFn,
+  onProgress?: (percent: number) => void,
+  chunkSize: number = 100,
+): Promise<GridPointResult[]> {
+  // Pre-compute building bounding boxes once for the entire comparison
+  const bboxes = buildings && buildings.length > 0
+    ? precomputeBuildingBBoxes(buildings)
+    : undefined;
+
+  const results: GridPointResult[] = [];
+  const total = module1Results.length;
+
+  for (let i = 0; i < total; i += chunkSize) {
+    const end = Math.min(i + chunkSize, total);
+
+    // Process this chunk synchronously
+    for (let j = i; j < end; j++) {
+      const m1Result = module1Results[j];
+      // Skip points without serving cell data
+      if (!m1Result.serving_cell_id) continue;
+
+      const gridPoint: GeoPoint = { lat: m1Result.lat, lng: m1Result.lng };
+
+      // Calculate system RSS from deployment point to this grid point
+      const reverseResult = calculateReversePositioning(
+        deploymentPoint,
+        gridPoint,
+        system,
+        {
+          environmentType: params.environmentType,
+          reliabilityPercent: params.reliabilityPercent,
+          hm_m: params.hm_m,
+        },
+        buildings,
+        bboxes,
+        elevationLookup,
+      );
+
+      // Build cell RSS values from Module 1 data (sorted strongest first)
+      const cellRssValues = [
+        m1Result.serving_cell_rss_dbm,
+        ...m1Result.neighboring_cells.map((n) => n.rss_dbm),
+      ].sort((a, b) => b - a);
+
+      // Look up serving cell's Qhyst
+      const servingCell = cells.find((c) => c.cell_id === m1Result.serving_cell_id);
+      const servingQhyst = servingCell?.qhyst_db ?? 4;
+
+      // Apply decision rules
+      const decision = applyDecisionRule(
+        params.technology,
+        cellRssValues,
+        m1Result.serving_cell_rss_dbm,
+        servingQhyst,
+        reverseResult.rss_at_target_dbm,
+        system.qhyst_db,
+        params.comparisonConfig,
+      );
+
+      // Combine confidence notes
+      const allNotes = [
+        ...m1Result.confidence_notes,
+        ...reverseResult.confidenceChecks.map((c) => c.message),
+      ];
+
+      // Overall confidence = worst of serving and system
+      const overallConfidence =
+        m1Result.confidence === 'low' || reverseResult.confidenceChecks.some((c) => c.level === 'low')
+          ? 'low'
+          : m1Result.confidence === 'medium' || reverseResult.confidenceChecks.some((c) => c.level === 'medium')
+            ? 'medium'
+            : 'high';
+
+      results.push({
+        lat: m1Result.lat,
+        lng: m1Result.lng,
+        serving_cell_id: m1Result.serving_cell_id,
+        serving_sector_id: m1Result.serving_sector_id,
+        serving_cell_rss_dbm: m1Result.serving_cell_rss_dbm,
+        system_rss_dbm: reverseResult.rss_at_target_dbm,
+        decision_result: decision.result,
+        margin_db: decision.margin_db,
+        confidence: overallConfidence,
+        confidence_notes: allNotes,
+        neighboring_cells: m1Result.neighboring_cells,
+      });
+    }
+
+    // Report progress
+    const percent = Math.round((end / total) * 100);
+    onProgress?.(percent);
+
+    // Yield to browser event loop between chunks
+    if (end < total) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  return results;
+}
