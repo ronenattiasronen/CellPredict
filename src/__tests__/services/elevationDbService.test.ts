@@ -103,13 +103,6 @@ describe('buildStreamingElevationLookup', () => {
 
   it('uses cached tiles without fetching', async () => {
     const bounds = tileBounds(19827, 13449, 15);
-    const cachedTile: TerrainTile = {
-      tileKey: '15/19827/13449',
-      elevations: new Array(256 * 256).fill(55),
-      bounds,
-      zoom: 15,
-      fetchedAt: Date.now(),
-    };
 
     // Return the cached tile for any key request (covers all tiles in bounds)
     vi.mocked(terrainTileStorage.getByKeys).mockImplementation(async (keys: string[]) => {
