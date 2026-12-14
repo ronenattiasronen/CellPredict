@@ -39,4 +39,4 @@ You have 4 custom domain skills installed in `.claude/skills/`:
 Use conventional commits: `feat:`, `fix:`, `test:`, `refactor:`, `docs:`
 
 ## Session Recovery
-Read README.md task tracker to understand current progress. Resume from next uncompleted task.
+Read `docs/TASKS.md` (current sprint and NEXT-ACTION) and `docs/BUILD-LOG.md` (original build phases). Resume from the next uncompleted task.

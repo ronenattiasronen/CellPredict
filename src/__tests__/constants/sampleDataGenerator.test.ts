@@ -46,23 +46,43 @@ describe('generateSampleCells', () => {
     expect(a[a.length - 1].cell_id).toBe(b[b.length - 1].cell_id);
   });
 
-  it('all cells have valid coordinates in one of 3 regions', () => {
+  it('has exactly one sample region: Tel Aviv', () => {
+    expect(REGIONS.map((r) => r.id)).toEqual(['TLV']);
+  });
+
+  it('all cells have valid coordinates inside the Tel Aviv region', () => {
     const cells = generateSampleCells('large');
-    const regionBounds = REGIONS.map((r) => ({
-      latMin: r.latMin - 0.01,
-      latMax: r.latMax + 0.01,
-      lngMin: r.lngMin - 0.01,
-      lngMax: r.lngMax + 0.01,
-    }));
+    const [tlv] = REGIONS;
     for (const cell of cells) {
-      const inRegion = regionBounds.some(
-        (b) =>
-          cell.latitude >= b.latMin &&
-          cell.latitude <= b.latMax &&
-          cell.longitude >= b.lngMin &&
-          cell.longitude <= b.lngMax,
-      );
-      expect(inRegion).toBe(true);
+      expect(cell.latitude).toBeGreaterThanOrEqual(tlv.latMin);
+      expect(cell.latitude).toBeLessThanOrEqual(tlv.latMax);
+      expect(cell.longitude).toBeGreaterThanOrEqual(tlv.lngMin);
+      expect(cell.longitude).toBeLessThanOrEqual(tlv.lngMax);
+    }
+  });
+
+  it('no sample cell is in the sea (all east of the Tel Aviv coastline)', () => {
+    // Shoreline longitude by latitude, read from OpenStreetMap tiles (Dec 2026).
+    // Kept here, independent of the generator's own constant, so the test checks it.
+    const COAST: ReadonlyArray<[number, number]> = [
+      [32.035, 34.7434], [32.045, 34.7444], [32.055, 34.7512], [32.065, 34.7606],
+      [32.075, 34.7642], [32.085, 34.7674], [32.095, 34.772], [32.105, 34.7756],
+      [32.115, 34.78], [32.125, 34.7842],
+    ];
+    const coastLngAt = (lat: number): number => {
+      for (let i = 0; i < COAST.length - 1; i++) {
+        const [la0, ln0] = COAST[i];
+        const [la1, ln1] = COAST[i + 1];
+        if (lat >= la0 && lat <= la1) return ln0 + ((lat - la0) / (la1 - la0)) * (ln1 - ln0);
+      }
+      return lat < COAST[0][0] ? COAST[0][1] : COAST[COAST.length - 1][1];
+    };
+    for (const size of ['small', 'medium', 'large'] as const) {
+      for (const cell of generateSampleCells(size)) {
+        expect(cell.longitude, `${cell.cell_id} at ${cell.latitude},${cell.longitude}`).toBeGreaterThan(
+          coastLngAt(cell.latitude),
+        );
+      }
     }
   });
 
@@ -91,28 +111,10 @@ describe('generateSampleCells', () => {
     expect(ids.size).toBe(cells.length);
   });
 
-  it('distributes cells across all 3 regions', () => {
-    const cells = generateSampleCells('large');
-    const tlv = cells.filter((c) => c.cell_id.startsWith('TLV-'));
-    const gaza = cells.filter((c) => c.cell_id.startsWith('GAZA-'));
-    const wb = cells.filter((c) => c.cell_id.startsWith('WB-'));
-
-    expect(tlv.length).toBeGreaterThan(0);
-    expect(gaza.length).toBeGreaterThan(0);
-    expect(wb.length).toBeGreaterThan(0);
-
-    const total = cells.length;
-    // Each region should have between 25% and 40% of cells
-    for (const regionCells of [tlv, gaza, wb]) {
-      expect(regionCells.length / total).toBeGreaterThan(0.25);
-      expect(regionCells.length / total).toBeLessThan(0.40);
-    }
-  });
-
   it('cell IDs include region prefix', () => {
     const cells = generateSampleCells('medium');
     for (const cell of cells) {
-      expect(cell.cell_id).toMatch(/^(TLV|GAZA|WB)-G[2345]-\d{3}$/);
+      expect(cell.cell_id).toMatch(/^TLV-G[2345]-\d{3}$/);
     }
   });
 });

@@ -27,7 +27,7 @@ const RANGE_CAPS: Record<string, number> = {
  * at any point inside the polygon, so they're safely excluded.
  *
  * This prevents terrain bounds from expanding to cover distant regions
- * (e.g. Gaza/West Bank cells when the polygon is in Tel Aviv).
+ * (e.g. cells imported from another city when the polygon is in Tel Aviv).
  */
 function filterCellsNearPolygon(
   cells: Cell[],

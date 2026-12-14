@@ -1,150 +1,155 @@
 # CellPredict
 
-RF coverage prediction and analysis tool for cellular geolocation (CSS) positioning.
-Uses Okumura-Hata / COST-231 propagation models to predict signal strengths and determine
-optimal deployment positions for Cell Site Simulator systems.
+A browser-based tool for cellular coverage prediction and geolocation planning. Load cell-tower
+data, draw an area on the map, and CellPredict predicts signal strength at every point, shows
+which tower serves it, and works out from where a mobile cellular system's signal would reach a
+target. Terrain and buildings are taken into account, every result carries a confidence rating,
+and any point on the map can be opened to see its serving cell, signal and neighbors.
 
-## Setup
+All computation runs in the browser. Projects are saved locally (IndexedDB), with optional cloud
+sync through Supabase.
+
+![Best-server map over central Tel Aviv: each grid point is colored by predicted signal strength from the serving cell](docs/screenshots/best-server-map.png)
+
+*Best-server map, 50 m grid over central Tel Aviv, 100 sample cells. Each grid point is colored
+by the predicted signal strength of the tower that serves it.*
+
+![Clicking a grid point shows its serving cell, signal strength, confidence and the strongest neighbor cells](docs/screenshots/point-breakdown.png)
+
+*Clicking any grid point shows its serving cell, received signal, confidence level and the
+strongest neighbor cells, plus area statistics and CSV, KML and JSON export.*
+
+## What it does
+
+- **Best-server map.** For every point in a drawn area: which tower serves it and how strong the
+  signal is, as a color heatmap.
+- **Reverse positioning.** For a chosen target location, maps every position from which a
+  mobile system's signal would reach it.
+- **System vs. network comparison.** At each point, decides whether a phone would reselect to the
+  mobile system rather than stay on its serving cell, using 2G, 3G and 4G cell-reselection rules.
+  Reports success rate, margin percentiles and an area breakdown.
+- **Confidence engine.** Checks every input against the valid range of the model in use and tags
+  each result high, medium or low. The reasons are kept with the result and included in the JSON
+  export.
+- **Point inspection.** Any grid point shows its serving cell, received signal, decision margin,
+  confidence and strongest neighbors. At the target, Module 3 also shows which decision conditions
+  passed or failed.
+- **Terrain and buildings.** Elevation tiles add hill-blocking (diffraction) loss. OpenStreetMap
+  building footprints add wall and obstruction loss. About 1.3 million buildings covering Israel
+  can be imported once into the browser's local database.
+- **Workflow.** Multi-project dashboard, several named areas and deployment points per project,
+  draggable target and deployment markers, scenario manager (save, rank, compare), CSV import
+  with row-level validation, CSV / JSON / KML (Google Earth) export, coordinates in DD, DMS, UTM
+  and MGRS.
+
+## RF and geospatial engineering
+
+- **Propagation models:** Okumura-Hata below 1500 MHz and COST-231 Hata above it (validated to
+  2000 MHz; higher bands are flagged as lower confidence), free-space path loss for links under
+  200 m, and a low-antenna correction for masts under 10 m. Plus mobile antenna-height
+  correction, morphology corrections (dense urban to rural), fade margin by reliability level
+  (50–99%) and sector antenna gain.
+- **Terrain diffraction:** ITU-R P.526 knife-edge loss along sampled elevation profiles, using
+  Terrarium elevation tiles decoded from PNG pixels.
+- **Building loss:** ray–polygon intersection with per-material attenuation (concrete, glass,
+  wood, mixed), capped at realistic totals.
+- **Cell reselection rules:** 2G, the system must be stronger than the Nth-strongest cell
+  (configurable, default 4th). 3G and 4G, the system must exceed the serving cell plus its
+  hysteresis (Qhyst), with an editable comparison rule.
+- **Geospatial:** grids down to 5 m spacing clipped to polygons, Web Mercator tile math, UTM and
+  MGRS conversion.
+
+## Problems worth mentioning
+
+- **Out-of-memory crash on large analyses.** Fixed with chunked async computation and a progress
+  bar, a 50,000-point grid cap, pruning to the 10 strongest neighbor cells per point, streamed
+  terrain-tile lookup, and removing duplicated state.
+- **Physically impossible results** (median margin of −362 dB). Traced to uncapped building loss
+  and a low-antenna penalty applied beyond the model's 20 km validity range. Both were capped in
+  line with RF engineering practice.
+- **Buildings silently ignored after the 1.3M-building import.** Two tile grids were offset by
+  0.05° and a floating-point rounding error made lookups miss. Fixed with one shared, exactly
+  aligned grid.
+- **Projects lost on reload.** React StrictMode's double mount was saving empty state over real
+  data. Fixed with load guards and debounced save-on-change.
+
+Root causes are logged in [`docs/IMPROVEMENTS-TRACKER.md`](docs/IMPROVEMENTS-TRACKER.md) and
+[`docs/TASKS.md`](docs/TASKS.md).
+
+## Tech stack
+
+| Area | Technologies |
+|---|---|
+| Language | TypeScript 5.9, strict mode, no `any` |
+| Front end | React 19, React Router 7, Tailwind CSS 4 |
+| State | Zustand 5, one store per domain |
+| Maps and GIS | Leaflet + react-leaflet, Turf.js, proj4, mgrs, custom HTML5 Canvas heatmap layers |
+| Geodata | OpenStreetMap tiles and Overpass API (buildings), Mapzen Terrain Tiles on AWS (elevation) |
+| Storage | IndexedDB via `idb` with versioned schema migrations; optional Supabase (PostgreSQL, Row-Level Security) |
+| Build and quality | Vite 7, ESLint 9, Vitest 4 |
+
+## How it was built
+
+I'm a product owner and RF/cellular domain specialist, not a software developer. I built
+CellPredict between February and April 2026 by writing the specification and directing an AI
+coding agent ([Claude Code](https://claude.com/claude-code)), which wrote the code.
+
+- **Spec first.** Before any code I wrote a full system specification (data model, four
+  functional modules, UI workflows, confidence and explainability principles, known model
+  limitations, phased roadmap) and a build guide for the agent. These are kept outside this
+  repository.
+- **Domain knowledge as agent skills.** Four custom Claude Code skills in
+  [`.claude/skills/`](.claude/skills/) hold the propagation formulas, cell-reselection rules, data
+  model and architecture rules, so the agent applies them the same way every session. Project
+  rules are in [`.claude/CLAUDE.md`](.claude/CLAUDE.md).
+- **Test-first calculation code.** Every propagation, confidence and decision module was written
+  test-first. The suite has 374 automated tests in 35 files.
+- **Tracked delivery.** A setup phase plus 13 build phases, then improvement sessions and sprints, each with
+  acceptance steps (tests, type-check, build, smoke test). See [`docs/`](docs/).
+
+My role: product definition, RF domain expertise, system design, prioritization, and testing
+every change in the running app.
+
+## Run it locally
+
+Requires Node.js 20.19+ or 22.12+.
 
 ```bash
-cd cellpredict
 npm install
-npm run dev       # Start dev server
-npm run test      # Run tests
-npm run typecheck # TypeScript check
-npm run lint      # Lint
+npm run dev        # http://localhost:5173
+npm run test       # 374 tests
+npm run typecheck
+npm run build
 ```
 
-## Tech Stack
+Then create a project, load sample cells and sample systems, draw an area with the Polygon tool
+(double-click to close it) and run Module 1.
 
-- React 19 + TypeScript (strict)
-- Leaflet + react-leaflet (map)
-- Zustand (state)
-- Tailwind CSS v4 (styling)
-- Turf.js (geospatial)
-- Recharts (charts)
-- Vitest (testing)
-- Vite (build)
-- IndexedDB via idb (persistence)
+Cloud sync is optional. Without configuration the app stores everything in the browser. To enable
+it, copy `.env.example` to `.env.local`, fill in a Supabase URL and anon key, and run
+`supabase-migration.sql` in the Supabase SQL editor.
 
----
+## Project structure
 
-## Task Tracker
+```
+src/
+  modules/      Pure calculation engines (propagation, confidence, grid, prediction modules)
+  models/       TypeScript types
+  constants/    Model constants, defaults, sample data
+  utils/        Math, geo and coordinate-format helpers
+  stores/       Zustand stores, one per domain
+  services/     Storage, import/export, terrain and building data
+  components/   Map, panels, toolbar, dashboard
+  __tests__/    Vitest suites for modules, services, utils and constants
+docs/           Task tracker, improvement log, original build log, screenshots
+.claude/        Agent rules and custom domain skills
+```
 
-### Phase 0: Project Setup & Scaffolding
-- [x] 0.1 — Scaffold Vite + React + TypeScript project
-- [x] 0.2 — Install dependencies
-- [x] 0.3 — Create directory structure
-- [x] 0.4 — Configure Vitest, TypeScript strict, Tailwind
-- [x] 0.5 — Create CLAUDE.md and custom skills
-- [x] 0.6 — Create README.md with task tracker
+## Status and limits
 
-### Phase 1: Data Model & Constants
-- [x] 1.1 — Core TypeScript types and enums (models/types.ts)
-- [x] 1.2 — Constants files (propagation, fade margin, heatmap, decision, morphology, confidence)
-- [x] 1.3 — Sample cell data (10 cells + 2 systems, Tel Aviv area)
+The calculation engines, map UI, analysis modules, terrain and building loss, persistence and
+export all work. Not built yet: PDF report export, background (Web Worker) computation, UI for
+the auto-suggest and multi-technology engines, confidence badges on the map.
 
-### Phase 2: Propagation Engine (TDD)
-- [x] 2.1 — Utility functions (mathUtils.ts + geoUtils.ts)
-- [x] 2.2 — Mobile antenna height correction a(hm)
-- [x] 2.3 — Okumura-Hata model (150-1500 MHz)
-- [x] 2.4 — COST-231 Hata model (1500-2000 MHz)
-- [x] 2.5 — Free Space Path Loss (FSPL)
-- [x] 2.6 — Morphology correction
-- [x] 2.7 — Fade margin
-- [x] 2.8 — Sector gain factor
-- [x] 2.9 — Path Loss Engine (unified)
-- [x] 2.10 — RSS calculator
-
-### Phase 3: Confidence Engine (TDD)
-- [x] 3.1 — Validity checker
-- [x] 3.2 — Confidence scorer
-
-### Phase 4: Grid & Module 1 — Serving Cell
-- [x] 4.1 — Grid generator
-- [x] 4.2 — Serving Cell Finder
-- [x] 4.3 — Best Server Map generator
-- [ ] 4.4 — Web Worker for grid computation
-
-### Phase 5: Module 2 — Reverse Positioning
-- [x] 5.1 — Reverse positioning engine
-- [x] 5.2 — Reverse positioning grid sweep
-
-### Phase 6: Module 3 — Comparison & Decision Engine
-- [x] 6.1 — Decision rules: 2G
-- [x] 6.2 — Decision rules: 3G
-- [x] 6.3 — Decision rules: 4G
-- [x] 6.4 — Comparison engine
-- [x] 6.5 — Statistics engine
-
-### Phase 7: State Management & Persistence
-- [x] 7.1 — Zustand stores (cell, system, session, scenario, uiSettings)
-- [x] 7.2 — IndexedDB persistence service (storageService.ts)
-- [x] 7.3 — CSV import service + 17 tests
-
-### Phase 8: Map UI — Core
-- [x] 8.1 — App shell & layout
-- [x] 8.2 — Map container with Leaflet
-- [x] 8.3 — Cell markers with sector fans
-- [x] 8.4 — Drawing tools (polygon)
-- [x] 8.5 — Canvas heatmap layer
-- [x] 8.6 — Best Server layer (via heatmap)
-- [x] 8.7 — Map toolbar
-
-### Phase 9: Side Panels & Workflows
-- [x] 9.1 — Cell management panel
-- [x] 9.2 — System management panel
-- [x] 9.3 — Module 1 workflow panel (via AnalysisPanel)
-- [x] 9.4 — Module 2 workflow panel (via AnalysisPanel)
-- [x] 9.5 — Module 3 workflow panel (via AnalysisPanel)
-- [x] 9.6 — Explainability panel (grid point click → detail in Results tab)
-- [ ] 9.7 — Confidence badges
-
-### Phase 10: Export & Scenario Management
-- [x] 10.1 — Scenario manager (save/rank/compare scenarios)
-- [ ] 10.2 — PDF export (deferred — requires html2canvas)
-- [x] 10.3 — KML export (kmlExporter.ts)
-- [ ] 10.4 — Quick Check mode
-
-### Phase 11: Live Tuning & Polish
-- [x] 11.1 — Draggable deployment position (marker drag → recalc)
-- [x] 11.2 — Real-time parameter changes (env, reliability, profile → recalc)
-- [ ] 11.3 — Multi-position comparison
-
-### Phase 12: Module 4 — Auto-Suggest (Phase 2)
-- [x] 12.1 — Candidate generator + scorer (candidateGenerator.ts + 4 tests)
-- [ ] 12.2 — Auto-suggest UI (button + star markers)
-
-### Phase 13: Multi-Tech Overview (Phase 3)
-- [x] 13.1 — Multi-tech runner (multiTechRunner.ts + 4 tests)
-- [ ] 13.2 — Multi-tech UI (triptych view)
-
----
-
-## Current State
-
-- **Last completed:** Phase 13 — All phases complete (164 tests, 21 test files, build OK)
-- **Next task:** Polish remaining UI items (auto-suggest UI, multi-tech UI, PDF export)
-- **Open questions:** None
-- **Known issues:** PDF export deferred; Web Worker deferred; auto-suggest/multi-tech UI pending
-
----
-
-## Session Log
-
-| Date | Task | Files | Status |
-|------|------|-------|--------|
-| 2025-02-25 | Phase 0 | Project scaffold, deps, config, skills | DONE |
-| 2025-02-25 | Phase 1 | models/types.ts, constants/*.ts, sampleData.ts | DONE |
-| 2025-02-25 | Phase 2 | propagation/*.ts + 11 test files (92 tests) | DONE |
-| 2025-02-25 | Phase 3 | confidence/validityChecker.ts, confidenceScorer.ts + tests | DONE |
-| 2025-02-25 | Phase 4 | grid/gridGenerator.ts, serving-cell/servingCellFinder.ts, bestServerMap.ts + tests | DONE |
-| 2025-02-25 | Phase 5 | reverse/reversePositioning.ts + tests | DONE |
-| 2025-02-25 | Phase 6 | comparison/decisionRules.ts, comparisonEngine.ts, statisticsEngine.ts + tests | DONE |
-| 2025-02-25 | Phase 7 | stores/*.ts (5 stores), services/storageService.ts, csvImportService.ts + 17 tests | DONE |
-| 2025-02-25 | Phase 8 | MapContainer, CellMarkers, SectorFans, DrawingTools, HeatmapLayer, MapToolbar + markers | DONE |
-| 2025-02-25 | Phase 9 | SidePanel, CellPanel, SystemPanel, AnalysisPanel, ResultsPanel + mapInteractionStore | DONE |
-| 2025-02-25 | Phase 10 | ScenarioManager, kmlExporter.ts, exportService.ts, CSV/KML/JSON export | DONE |
-| 2025-02-25 | Phase 11 | Draggable markers, real-time param changes (via Zustand reactivity) | DONE |
-| 2025-02-25 | Phase 12 | auto-suggest/candidateGenerator.ts + 4 tests | DONE |
-| 2025-02-25 | Phase 13 | multi-tech/multiTechRunner.ts + 4 tests | DONE |
+Predictions come from empirical models with stated validity ranges. They are planning estimates,
+not field measurements.

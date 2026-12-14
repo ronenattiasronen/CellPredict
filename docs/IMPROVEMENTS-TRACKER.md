@@ -278,7 +278,7 @@ Changed to `useCellStore((s) => s.filteredCells())` — invoke inside the select
 **Status**: COMPLETE
 
 ### Problem
-Module 2 produced a ~20 km rectangular heatmap with a perfectly symmetric circle. CSS systems (1.5-3m antenna) should cover 2-4 km in urban, not 20 km.
+Module 2 produced a ~20 km rectangular heatmap with a perfectly symmetric circle. Mobile systems (1.5-3m antenna) should cover 2-4 km in urban, not 20 km.
 
 ### Root Cause (3 converging issues)
 1. **FSPL fallback for low heights**: pathLossEngine fell back to FSPL (free-space) when hb < 10m, drastically underestimating urban path loss
@@ -341,7 +341,7 @@ Can't tell which building in the panel list corresponds to which on the map. No 
 
 ## Session 3 — Test Updates
 - Updated `pathLossEngine.test.ts`: Replaced 1 test with 4 new tests (clamped-Hata behavior)
-- Rewrote `rangeEstimator.test.ts`: 6 tests (env caps, minimum, CSS system)
+- Rewrote `rangeEstimator.test.ts`: 6 tests (env caps, minimum, mobile system)
 - Updated `rssCalculator.test.ts`: Replaced 1 test with 3 new tests (clamped-Hata for low height)
 
 ## Session 3 — Final QA

@@ -93,6 +93,10 @@ export function DrawingTools() {
         fillColor: '#3b82f6',
         fillOpacity: 1,
         weight: 2,
+        // Non-interactive so the 2nd click of a double-click reaches the map.
+        // Otherwise it lands on the vertex just added under the cursor, the two
+        // clicks have different targets, and Chrome never fires 'dblclick'.
+        interactive: false,
       }).addTo(map);
       markersRef.current.push(marker);
 
@@ -104,6 +108,7 @@ export function DrawingTools() {
         color: '#3b82f6',
         weight: 2,
         dashArray: '5, 5',
+        interactive: false, // same reason as the vertex markers above
       }).addTo(map);
     }
 
@@ -111,10 +116,13 @@ export function DrawingTools() {
       L.DomEvent.stopPropagation(e as unknown as Event);
       L.DomEvent.preventDefault(e as unknown as Event);
 
-      if (verticesRef.current.length < 3) return;
+      // Both clicks of the double-click also fired 'click' and added a vertex at
+      // the same spot, so drop consecutive duplicates before counting corners.
+      const vertices = verticesRef.current.filter((ll, i, all) => i === 0 || !ll.equals(all[i - 1]));
+      if (vertices.length < 3) return;
 
       // Close the polygon
-      const coords: number[][] = verticesRef.current.map((ll) => [
+      const coords: number[][] = vertices.map((ll) => [
         ll.lng,
         ll.lat,
       ]);

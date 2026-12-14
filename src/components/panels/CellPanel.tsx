@@ -102,7 +102,7 @@ export function CellPanel() {
               Export CSV
             </button>
           </Tooltip>
-          <Tooltip content="Load sample cell data across Tel Aviv, Gaza, and West Bank (select size)">
+          <Tooltip content="Load sample cell data for the Tel Aviv area (select size)">
             <select
               className="text-[10px] px-1 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 border-0 cursor-pointer"
               value=""

@@ -234,8 +234,8 @@ export const SAMPLE_SYSTEMS: SystemProfile[] = [
 // ============================================================
 // Procedural Sample Cell Generator
 // ============================================================
-// Generates realistic cell site data across three geographic regions:
-// Tel Aviv, Gaza, and the West Bank.
+// Generates realistic cell site data across the sample regions in REGIONS
+// (currently Tel Aviv only). Adding a region needs no other code change.
 
 export type SampleSize = 'small' | 'medium' | 'large';
 
@@ -304,6 +304,39 @@ interface RegionConfig {
   lngMin: number;
   lngMax: number;
   areaNames: readonly string[];
+  /**
+   * Optional west (sea) boundary as [lat, lng] points sorted by latitude.
+   * Generated cells must lie east of it, so none land in the sea.
+   */
+  coastline?: readonly (readonly [number, number])[];
+}
+
+/** Keep generated cells at least ~150 m inland of the coastline. */
+const COAST_BUFFER_DEG = 0.0015;
+
+/**
+ * Tel Aviv shoreline longitude by latitude, read from OpenStreetMap tiles.
+ * The region's bounding box extends into the Mediterranean, so cells are
+ * redrawn until they fall east of this line.
+ */
+const TLV_COASTLINE: readonly (readonly [number, number])[] = [
+  [32.035, 34.7434], [32.045, 34.7444], [32.055, 34.7512], [32.065, 34.7606],
+  [32.075, 34.7642], [32.085, 34.7674], [32.095, 34.7720], [32.105, 34.7756],
+  [32.115, 34.7800], [32.125, 34.7842],
+];
+
+/** Linear interpolation of the coastline longitude at a latitude (clamped at the ends). */
+function coastLngAt(coastline: readonly (readonly [number, number])[], lat: number): number {
+  const first = coastline[0];
+  const last = coastline[coastline.length - 1];
+  if (lat <= first[0]) return first[1];
+  if (lat >= last[0]) return last[1];
+  for (let i = 0; i < coastline.length - 1; i++) {
+    const [la0, ln0] = coastline[i];
+    const [la1, ln1] = coastline[i + 1];
+    if (lat >= la0 && lat <= la1) return ln0 + ((lat - la0) / (la1 - la0)) * (ln1 - ln0);
+  }
+  return last[1];
 }
 
 const TLV_AREA_NAMES = [
@@ -319,24 +352,8 @@ const TLV_AREA_NAMES = [
   'Yigal Alon', 'Derech HaShalom', 'La Guardia', 'Ben Gurion', 'Trumpeldor',
 ] as const;
 
-const GAZA_AREA_NAMES = [
-  'Al-Rimal', 'Al-Shujaiyya', 'Sheikh Radwan', 'Al-Daraj', 'Tal al-Hawa',
-  'Al-Sabra', 'Al-Zeitoun', 'Al-Tuffah', 'Beit Lahia', 'Beit Hanoun',
-  'Khan Yunis', 'Rafah', 'Deir al-Balah', 'Jabalia', 'Al-Bureij',
-  'Nuseirat', 'Al-Maghazi', 'Al-Zahra', 'Abasan', 'Khuza\'a',
-] as const;
-
-const WB_AREA_NAMES = [
-  'Ramallah Center', 'Al-Bireh', 'Nablus Old City', 'Beit Jala', 'Al-Masyoun',
-  'Ein Misbah', 'Beitunia', 'Birzeit', 'Surda', 'Beit Hanina',
-  'Huwwara', 'Balata', 'Tulkarm', 'Jenin', 'Qalqilya',
-  'Salfit', 'Tubas', 'Azzun', 'Anabta', 'Bethlehem',
-] as const;
-
 export const REGIONS: readonly RegionConfig[] = [
-  { id: 'TLV', label: 'Tel Aviv', latMin: 32.040, latMax: 32.120, lngMin: 34.750, lngMax: 34.820, areaNames: TLV_AREA_NAMES },
-  { id: 'GAZA', label: 'Gaza', latMin: 31.300, latMax: 31.550, lngMin: 34.200, lngMax: 34.500, areaNames: GAZA_AREA_NAMES },
-  { id: 'WB', label: 'West Bank', latMin: 31.700, latMax: 32.100, lngMin: 35.100, lngMax: 35.350, areaNames: WB_AREA_NAMES },
+  { id: 'TLV', label: 'Tel Aviv', latMin: 32.040, latMax: 32.120, lngMin: 34.750, lngMax: 34.820, areaNames: TLV_AREA_NAMES, coastline: TLV_COASTLINE },
 ] as const;
 
 /**
@@ -369,7 +386,7 @@ function randPick<T>(rng: () => number, arr: readonly T[]): T {
 /**
  * Generate sample cells of the requested size.
  * Uses a seeded RNG so results are deterministic.
- * Medium/large sizes distribute cells across Tel Aviv, Gaza, and the West Bank.
+ * Medium/large sizes distribute cells round-robin across REGIONS.
  */
 export function generateSampleCells(size: SampleSize): Cell[] {
   if (size === 'small') return SAMPLE_CELLS;
@@ -394,8 +411,14 @@ export function generateSampleCells(size: SampleSize): Cell[] {
       const perRegionCount = Math.ceil(count / REGIONS.length);
       const suffix = perRegionCount > region.areaNames.length ? ` #${regionIdx}` : '';
 
-      const lat = randRange(rng, region.latMin, region.latMax);
-      const lng = randRange(rng, region.lngMin, region.lngMax);
+      let lat = randRange(rng, region.latMin, region.latMax);
+      let lng = randRange(rng, region.lngMin, region.lngMax);
+      // Redraw points that fall in the sea (bounded: the box is mostly land)
+      const coast = region.coastline;
+      for (let tries = 0; coast && tries < 50 && lng <= coastLngAt(coast, lat) + COAST_BUFFER_DEG; tries++) {
+        lat = randRange(rng, region.latMin, region.latMax);
+        lng = randRange(rng, region.lngMin, region.lngMax);
+      }
       const height = randInt(rng, cfg.heightRange[0], cfg.heightRange[1]);
       const power = randInt(rng, cfg.powerRange[0], cfg.powerRange[1]);
       const gain = randInt(rng, cfg.gainRange[0], cfg.gainRange[1]);

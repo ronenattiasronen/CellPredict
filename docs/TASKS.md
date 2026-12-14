@@ -1,5 +1,46 @@
 # CellPredict — Task Tracker
 
+> **NEXT-ACTION:** Sprint 6, task 5: rename the repo to `cellpredict`, make it public, then check the page in a logged-out browser.
+
+## Sprint 6: Public GitHub Page for CV (December 2026)
+
+**Done when:** (1) the repo link opens for a logged-out visitor (no 404); (2) the README opens with a
+one-line pitch, screenshots, features, tech stack, "how it was built" and run instructions; (3) scrap
+files are gone, trackers live in `docs/`, the repo has a description and topics; (4) sample data
+covers Tel Aviv only; (5) tests, typecheck, lint and build pass and the QA loop is green.
+
+Decisions (owner, 14 Dec 2026): public repo; neutral wording ("coverage-prediction and
+geolocation-planning tool"); Tel Aviv-only sample data; screenshots, no live deployment;
+rename `RF-Project-New` → `cellpredict`.
+
+- [x] Task 1: Sample data Tel Aviv only (TDD: region tests first, then removed the two extra sample regions)
+- [x] Task 2: Remove scrap files (`test123.txt`, `_helper.js`, `_w.js`); move trackers to `docs/`; old README → `docs/BUILD-LOG.md`
+- [x] Task 3: New README with real screenshots (`docs/screenshots/`)
+- [x] Bug found while taking screenshots: double-click never closed a drawn polygon in Chrome.
+  Root cause: the 1st click adds an interactive vertex marker under the cursor, so the 2nd click
+  hits a different element and Chrome does not fire `dblclick`. Fix: vertex markers and guide line
+  `interactive: false` (`src/components/map/DrawingTools.tsx`). Verified with a real Chromium double-click.
+  Follow-up fix from QA review: the double-click's own two clicks also add the last corner twice;
+  consecutive duplicate corners are now dropped before the 3-corner check (no zero-area polygons).
+- [x] QA review fix: medium/large sample cells were placed in the sea (region box reaches into the
+  Mediterranean). Generator now redraws points west of a measured coastline (+~150 m); new test
+  checks every sample cell against the coastline. Screenshots retaken.
+- [x] QA review fix: README claims corrected against the code (no "live recalculation", no
+  "calculation breakdown", reselection rules described as implemented, model ranges precise).
+- [x] Docs wording made neutral; BUILD-LOG session dates corrected from 2025 to 2026.
+- [x] Task 4: QA loop on the diff, commit, push  (QA verdict: green except 12 pre-existing lint errors)
+- Known, not fixed (follow-ups):
+  (a) with `.env.local` pointing at an unreachable Supabase project, each load waits ~15 s for
+      network errors before falling back to IndexedDB (the configured project no longer resolves);
+  (b) a click on a cell marker while drawing opens its popup instead of adding a vertex;
+  (c) point inspection can list the serving cell's other sectors as "neighbors" (same cell ID twice);
+  (d) 12 pre-existing ESLint errors (react-hooks refs/set-state-in-effect rules, 6 files);
+  (e) `.claude/` agent files still say "CSS / Cell Site Simulator" (owner to decide);
+  (f) removed sample regions remain visible in git history.
+- [ ] Task 5: Rename repo, set description and topics, make public, check logged out
+
+---
+
 ## Sprint 5: Fix Out-of-Memory Crash During Analysis (March 2026)
 
 ### Task 1: Async Chunked Processing (PRIMARY FIX)
@@ -34,10 +75,10 @@
 ## Sprint 4: Multi-Region Sample Data (March 2026)
 
 ### Task 1: Multi-Region Procedural Generator
-- [x] Step 1: Add RegionConfig interface + 3 region definitions (TLV, Gaza, West Bank)
-- [x] Step 2: Add GAZA_AREA_NAMES and WB_AREA_NAMES (~20 real landmarks each)
+- [x] Step 1: Add RegionConfig interface + 3 region definitions (reduced to Tel Aviv only in Sprint 6)
+- [x] Step 2: Add area-name lists for the extra regions (~20 landmarks each; removed in Sprint 6)
 - [x] Step 3: Refactor generateSampleCells() with round-robin region assignment
-- [x] Step 4: Update cell ID format to include region prefix (TLV-G4-015, GAZA-G2-003, WB-G3-012)
+- [x] Step 4: Update cell ID format to include region prefix (e.g. TLV-G4-015)
 
 ### Task 2: Update Tests
 - [x] Step 1: Update coordinate bounds test to check all 3 regions
