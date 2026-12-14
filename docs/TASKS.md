@@ -1,6 +1,6 @@
 # CellPredict — Task Tracker
 
-> **NEXT-ACTION:** Sprint 6, task 5: rename the repo to `cellpredict`, make it public, then check the page in a logged-out browser.
+> **NEXT-ACTION:** Sprint 6 is done. Optional follow-ups are listed under "Known, not fixed" below (start with the 12 lint errors).
 
 ## Sprint 6: Public GitHub Page for CV (December 2026)
 
@@ -11,7 +11,7 @@ covers Tel Aviv only; (5) tests, typecheck, lint and build pass and the QA loop 
 
 Decisions (owner, 14 Dec 2026): public repo; neutral wording ("coverage-prediction and
 geolocation-planning tool"); Tel Aviv-only sample data; screenshots, no live deployment;
-rename `RF-Project-New` → `cellpredict`.
+rename `RF-Project-New` → `CellPredict` (GitHub links are case-insensitive, so /cellpredict works too).
 
 - [x] Task 1: Sample data Tel Aviv only (TDD: region tests first, then removed the two extra sample regions)
 - [x] Task 2: Remove scrap files (`test123.txt`, `_helper.js`, `_w.js`); move trackers to `docs/`; old README → `docs/BUILD-LOG.md`
@@ -37,7 +37,10 @@ rename `RF-Project-New` → `cellpredict`.
   (d) 12 pre-existing ESLint errors (react-hooks refs/set-state-in-effect rules, 6 files);
   (e) `.claude/` agent files still say "CSS / Cell Site Simulator" (owner to decide);
   (f) removed sample regions remain visible in git history.
-- [ ] Task 5: Rename repo, set description and topics, make public, check logged out
+- [x] Task 5: Repo renamed to `CellPredict`, description and 11 topics set, made public (14 Dec 2026).
+  The About box linked to https://rf-project-new.vercel.app, which returns 404 DEPLOYMENT_NOT_FOUND, so
+  the link was removed and the Deployments section hidden. Checked logged out: page public, README and both
+  screenshots render. Public URL: https://github.com/ronenattiasronen/CellPredict
 
 ---
 
