@@ -90,9 +90,9 @@ Root causes are logged in [`docs/IMPROVEMENTS-TRACKER.md`](docs/IMPROVEMENTS-TRA
 
 ## How it was built
 
-I'm a product owner and RF/cellular domain specialist, not a software developer. I built
+I'm a product owner and RF/cellular domain specialist. I built
 CellPredict between February and April 2026 by writing the specification and directing an AI
-coding agent ([Claude Code](https://claude.com/claude-code)), which wrote the code.
+coding agent.
 
 - **Spec first.** Before any code I wrote a full system specification (data model, four
   functional modules, UI workflows, confidence and explainability principles, known model
